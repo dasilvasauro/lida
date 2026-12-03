@@ -3,7 +3,7 @@
   "appName": "Lida",
   "webDir": "www",
   "android": {
-    "allowMixedContent": false,
+    "allowMixedContent": true,
     "backgroundColor": "#0f1217"
   },
   "plugins": {

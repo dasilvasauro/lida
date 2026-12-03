@@ -9,7 +9,23 @@ import { googleAvailable, microsoftAvailable, reconnectMicrosoftCalendar } from 
 import { calendarPrefs, setCalendarPrefs, calendarState, syncMicrosoftCalendar } from '../core/calendar.js';
 import { isDesktop, desktopShortcut, configureDesktopShortcut } from '../desktop.js';
 import { esc, fmtInt } from '../lib/util.js';
-import { icon, toast, confirmDialog, promptDialog } from '../ui/ui.js';
+import { icon, toast, confirmDialog, promptDialog, sheet } from '../ui/ui.js';
+import { qrSvg, scanQR } from '../ui/qr.js';
+import {
+  getLocalSyncState,
+  getLocalSyncConfig,
+  parsePairCode,
+  pairWithDesktop,
+  updateLocalSyncConfig,
+  unpairDesktop,
+  syncNow as syncLocalNow,
+  refreshHostStatus,
+  rotateHostToken,
+  btPluginAvailable,
+  btListPaired,
+  TRANSPORT_LABEL,
+  onLocalSync,
+} from '../core/local-sync.js';
 import { avatar } from './common.js';
 import { MODUS, useItemEvent, THEME_PRICES } from '../core/game.js';
 import { WD_LETTER, WD_SHORT } from '../lib/util.js';
@@ -56,6 +72,12 @@ export const settingsView = {
         ${!app.demo ? `<label class="set-row">${icon('lock')}<span class="grow">Pedir senha ao abrir<small>Mais privacidade em aparelhos compartilhados</small></span>${toggle('reqpass', requirePass, 'Pedir senha ao abrir')}</label>
         <button type="button" class="set-row" data-pass>${icon('edit')}<span class="grow">Alterar senha</span>${icon('right', 'sm')}</button>` : ''}
       </div></section>
+
+      ${
+        essential && !app.demo
+          ? renderDirectSyncSection()
+          : ''
+      }
 
       ${
         essential && !app.demo && app.provider === 'microsoft'
@@ -337,9 +359,216 @@ function bind(el, S) {
     if (app.mode !== 'cloud') return app.actions.lock();
     if (await confirmDialog('Sair da conta neste aparelho? Os dados locais são apagados daqui, mas continuam salvos na nuvem.', { ok: 'Sair', danger: true, title: 'Sair da conta' })) app.actions.signOut();
   });
+
+  bindDirectSync(el, rerender);
 }
 
 const stripView = (v) => Object.fromEntries(Object.entries(v).filter(([k]) => k !== 'id' && !k.startsWith('_')));
+
+function fmtSyncTime(ts) {
+  if (!ts) return '';
+  return new Date(ts).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+}
+
+function directSyncSummary() {
+  const ls = getLocalSyncState();
+  if (isDesktop()) {
+    const hs = ls.hostStatus;
+    const usbNote = hs?.usbDevices?.length
+      ? `USB pronto (${hs.usbDevices.length} celular)`
+      : hs?.adbFound
+        ? 'USB pronto (conecte o celular com Depuração USB)'
+        : 'USB: instale o ADB (Android Platform-Tools) para usar via cabo';
+    const btNote = hs?.btAvailable ? 'Bluetooth ativo' : 'Bluetooth indisponível';
+    const lanNote = hs?.port ? `Rede local :${hs.port}` : 'Rede local';
+    const sub = [usbNote, btNote, lanNote].join(' · ');
+    if (ls.connected) {
+      const via = TRANSPORT_LABEL[ls.transport] || 'Direto';
+      return { state: 'on', title: `Conectado a ${ls.peerName || 'celular'} · ${via}`, sub };
+    }
+    return { state: 'off', title: 'Aguardando dispositivo pareado', sub };
+  }
+  const cfg = getLocalSyncConfig();
+  if (!cfg) {
+    return { state: 'off', title: 'Nenhum computador pareado', sub: 'Sincronize direto com o Lida Essential no PC via cabo USB, Bluetooth ou rede local — sem nuvem nem OAuth.' };
+  }
+  const last = fmtSyncTime(ls.lastSyncAt || cfg.lastSyncAt);
+  const sub = ls.error
+    ? ls.error
+    : last
+      ? `Última sinc.: ${last} · Edições e exclusões offline se mesclam sem conflito`
+      : 'Edições e exclusões offline se mesclam sem conflito ao reconectar';
+  if (ls.syncing) return { state: 'syncing', title: `Sincronizando com ${cfg.name}…`, sub };
+  if (ls.connected) {
+    const via = TRANSPORT_LABEL[ls.transport] || 'Direto';
+    return { state: 'on', title: `Conectado a ${cfg.name} · ${via}`, sub };
+  }
+  return { state: 'off', title: `Desconectado de ${cfg.name}`, sub };
+}
+
+function renderDirectSyncSection() {
+  const s = directSyncSummary();
+  if (isDesktop()) {
+    return `<section class="set-group" data-p2p-sec><h2>Sincronização direta (sem nuvem)</h2><div class="set-list">
+      <div class="set-row" data-p2p-status>
+        <span class="p2p-dot" data-s="${s.state}" aria-hidden="true"></span>
+        <span class="grow"><span data-p2p-title>${esc(s.title)}</span><small data-p2p-sub>${esc(s.sub)}</small></span>
+      </div>
+      <button type="button" class="set-row" data-p2p-qr>${icon('qr')}<span class="grow">Parear celular (QR Code)<small>Leia no Lida Essential do celular para sincronizar via USB, Bluetooth ou rede local</small></span>${icon('right', 'sm')}</button>
+    </div></section>`;
+  }
+  const cfg = getLocalSyncConfig();
+  if (!cfg) {
+    return `<section class="set-group" data-p2p-sec><h2>Sincronização direta (sem nuvem)</h2><div class="set-list">
+      <div class="set-row" data-p2p-status>
+        <span class="p2p-dot" data-s="${s.state}" aria-hidden="true"></span>
+        <span class="grow"><span data-p2p-title>${esc(s.title)}</span><small data-p2p-sub>${esc(s.sub)}</small></span>
+      </div>
+      <button type="button" class="set-row" data-p2p-scan>${icon('qr')}<span class="grow">Escanear QR Code do computador<small>Abra Ajustes → Parear celular no Lida Essential do PC</small></span>${icon('right', 'sm')}</button>
+      <button type="button" class="set-row" data-p2p-paste>${icon('copy')}<span class="grow">Colar código de pareamento<small>Alternativa sem câmera</small></span>${icon('right', 'sm')}</button>
+    </div></section>`;
+  }
+  const mode = cfg.mode || 'auto';
+  return `<section class="set-group" data-p2p-sec><h2>Sincronização direta (sem nuvem)</h2><div class="set-list">
+    <div class="set-row" data-p2p-status>
+      <span class="p2p-dot" data-s="${s.state}" aria-hidden="true"></span>
+      <span class="grow"><span data-p2p-title>${esc(s.title)}</span><small data-p2p-sub>${esc(s.sub)}</small></span>
+    </div>
+    <div class="set-row"><span class="grow">Modo de conexão<small>USB usa cabo com Depuração USB; Bluetooth usa pareamento do sistema</small></span>
+      <select data-p2p-mode aria-label="Modo de conexão">
+        <option value="auto"${mode === 'auto' ? ' selected' : ''}>Automático (USB → Rede → BT)</option>
+        <option value="usb"${mode === 'usb' ? ' selected' : ''}>Somente USB</option>
+        <option value="bluetooth"${mode === 'bluetooth' ? ' selected' : ''}>Somente Bluetooth</option>
+        <option value="lan"${mode === 'lan' ? ' selected' : ''}>Somente Rede local</option>
+      </select>
+    </div>
+    ${btPluginAvailable() ? `<button type="button" class="set-row" data-p2p-bt>${icon('phone')}<span class="grow">Computador no Bluetooth<small>${cfg.bt ? `Endereço selecionado: ${esc(cfg.bt)}` : 'Escolha o computador pareado no Bluetooth do Android'}</small></span>${icon('right', 'sm')}</button>` : ''}
+    <button type="button" class="set-row" data-p2p-sync>${icon('refresh')}<span class="grow">Sincronizar agora<small>Envia e recebe alterações e exclusões (tombstones)</small></span>${icon('right', 'sm')}</button>
+    <button type="button" class="set-row danger-text" data-p2p-unpair>${icon('trash')}<span class="grow">Desparear computador<small>Seus dados locais continuam salvos neste aparelho</small></span></button>
+  </div></section>`;
+}
+
+function bindDirectSync(el, rerender) {
+  const sec = el.querySelector('[data-p2p-sec]');
+  if (!sec) return;
+  const paint = () => {
+    if (!sec.isConnected) return unsub();
+    const s = directSyncSummary();
+    const dot = sec.querySelector('[data-p2p-status] .p2p-dot');
+    const t = sec.querySelector('[data-p2p-title]');
+    const sub = sec.querySelector('[data-p2p-sub]');
+    if (dot) dot.dataset.s = s.state;
+    if (t) t.textContent = s.title;
+    if (sub) sub.textContent = s.sub;
+  };
+  const unsub = onLocalSync(paint);
+  if (isDesktop()) refreshHostStatus().then(paint).catch(() => {});
+
+  sec.querySelector('[data-p2p-qr]')?.addEventListener('click', () => openDesktopPairSheet(rerender));
+  sec.querySelector('[data-p2p-scan]')?.addEventListener('click', async () => {
+    const parsed = await scanQR({
+      title: 'Parear com o computador',
+      validate: parsePairCode,
+      invalidMsg: 'Esse QR Code não é de pareamento do Lida.',
+    });
+    if (!parsed) return;
+    await pairWithDesktop(parsed);
+    toast(`Pareado com ${parsed.name}.`);
+    rerender();
+  });
+  sec.querySelector('[data-p2p-paste]')?.addEventListener('click', async () => {
+    const raw = await promptDialog('Cole o código de pareamento exibido no Lida Essential do computador:', {
+      label: 'Código de pareamento',
+      ok: 'Parear',
+    });
+    if (!raw) return;
+    const parsed = parsePairCode(raw);
+    if (!parsed) return toast('Código de pareamento inválido.');
+    await pairWithDesktop(parsed);
+    toast(`Pareado com ${parsed.name}.`);
+    rerender();
+  });
+  sec.querySelector('[data-p2p-mode]')?.addEventListener('change', (e) => {
+    updateLocalSyncConfig({ mode: e.target.value });
+    syncLocalNow({ silent: true });
+    paint();
+  });
+  sec.querySelector('[data-p2p-bt]')?.addEventListener('click', () => openBtPickerSheet(rerender));
+  sec.querySelector('[data-p2p-sync]')?.addEventListener('click', async () => {
+    const r = await syncLocalNow({ silent: false });
+    if (r?.ok) toast(`Sincronizado via ${TRANSPORT_LABEL[r.via] || 'conexão direta'}.`);
+    else toast(r?.error || 'Computador não encontrado agora. Conecte o cabo USB ou o Bluetooth.');
+    paint();
+  });
+  sec.querySelector('[data-p2p-unpair]')?.addEventListener('click', async () => {
+    if (!(await confirmDialog('Desparear este aparelho do computador? Os dados locais não serão apagados.', { ok: 'Desparear', danger: true, title: 'Desparear' }))) return;
+    unpairDesktop();
+    toast('Computador despareado.');
+    rerender();
+  });
+}
+
+async function openDesktopPairSheet(rerender) {
+  const hs = (await refreshHostStatus()) || getLocalSyncState().hostStatus;
+  if (!hs?.pairCode) return toast('Servidor de sincronização direta ainda iniciando. Tente em instantes.');
+  const svg = await qrSvg(hs.pairCode);
+  sheet({
+    title: 'Parear celular',
+    body: `<div class="p2p-qr">${svg}</div>
+      <p class="sheet-text">No celular, abra o <b>Lida Essential</b> → <b>Ajustes</b> → <b>Escanear QR Code do computador</b>.</p>
+      <p class="sheet-text muted">• <b>USB:</b> ligue a Depuração USB no Android e conecte o cabo.<br>• <b>Bluetooth:</b> pareie o celular no Bluetooth do Windows e escolha o PC nos Ajustes do celular.<br>• <b>Rede local:</b> basta ambos estarem no mesmo Wi-Fi ou tethering USB.</p>
+      <div class="sheet-actions">
+        <button type="button" class="btn ghost" data-rot>${icon('refresh')}Novo código</button>
+        <button type="button" class="btn primary" data-copy>${icon('copy')}Copiar código</button>
+      </div>`,
+    onMount(el, close) {
+      el.querySelector('[data-copy]').onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(hs.pairCode);
+          toast('Código de pareamento copiado.');
+        } catch {
+          toast('Não foi possível copiar automaticamente.');
+        }
+      };
+      el.querySelector('[data-rot]').onclick = async () => {
+        if (!(await confirmDialog('Gerar um novo código desconecta celulares pareados anteriormente. Continuar?', { ok: 'Gerar novo', danger: true, title: 'Novo código' }))) return;
+        await rotateHostToken();
+        close();
+        toast('Novo código gerado.');
+        rerender();
+        openDesktopPairSheet(rerender);
+      };
+    },
+  });
+}
+
+async function openBtPickerSheet(rerender) {
+  const devices = await btListPaired();
+  if (!devices.length) {
+    return toast('Nenhum dispositivo Bluetooth pareado encontrado. Pareie o PC nas configurações do Android primeiro.', { ms: 5000 });
+  }
+  const cur = getLocalSyncConfig()?.bt || '';
+  sheet({
+    title: 'Escolher computador (Bluetooth)',
+    body: `<div class="set-list">${devices
+      .map(
+        (d) =>
+          `<button type="button" class="set-row" data-pick="${esc(d.address)}"><span class="grow">${esc(d.name || d.address)}<small>${esc(d.address)}</small></span>${cur === d.address ? icon('check') : ''}</button>`,
+      )
+      .join('')}</div>`,
+    onMount(el, close) {
+      el.querySelectorAll('[data-pick]').forEach((b) => {
+        b.onclick = () => {
+          updateLocalSyncConfig({ bt: b.dataset.pick });
+          close();
+          toast('Computador Bluetooth selecionado.');
+          syncLocalNow({ silent: true });
+          rerender();
+        };
+      });
+    },
+  });
+}
 
 // Estado da permissão e, no Android 12+, dos alarmes exatos.
 async function permRow(el) {

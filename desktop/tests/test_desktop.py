@@ -116,5 +116,55 @@ class TestTrayWidgetSmoke(unittest.TestCase):
         app.processEvents()
 
 
+class TestP2PManager(unittest.TestCase):
+    def test_ping_sync_and_rotate(self):
+        import tempfile
+        from pathlib import Path
+        import lida_desktop.p2p as p2p_mod
+
+        class DummyHub:
+            def __init__(self):
+                self.last = None
+
+            def request(self, cmd, args, timeout=15.0):
+                self.last = (cmd, args)
+                return {"ok": True, "data": {"records": [{"id": "t1", "del": False}], "maxU": "100", "merged": len(args.get("records", []))}}
+
+        with tempfile.TemporaryDirectory() as td:
+            old_file = p2p_mod.paths.P2P_FILE
+            try:
+                p2p_mod.paths.P2P_FILE = Path(td) / "p2p-sync.json"
+                hub = DummyHub()
+                mgr = p2p_mod.P2PManager(hub)
+                st = mgr.status()
+                self.assertTrue(st["pairCode"].startswith("LIDA-P2P:"))
+
+                body = mgr.handle_message({"op": "ping", "token": "wrong"}, "usb")
+                self.assertFalse(body["ok"])
+                self.assertEqual(body.get("code"), "bad-token")
+
+                body = mgr.handle_message({"op": "ping", "token": mgr.token, "device": "cel-1", "name": "Celular Trabalho"}, "usb")
+                self.assertTrue(body["ok"])
+                self.assertEqual(len(mgr.active_peers()), 1)
+                self.assertEqual(mgr.active_peers()[0]["transport"], "usb")
+
+                body = mgr.handle_message(
+                    {"op": "sync", "token": mgr.token, "device": "cel-1", "name": "Celular Trabalho", "since": "", "records": [{"id": "t2", "del": True}]},
+                    "bluetooth",
+                )
+                self.assertTrue(body["ok"])
+                self.assertEqual(body["merged"], 1)
+                self.assertEqual(hub.last[0], "p2p-sync")
+
+                old_tok = mgr.token
+                new_st = mgr.rotate_token()
+                self.assertNotEqual(mgr.token, old_tok)
+                self.assertTrue(new_st["pairCode"].startswith("LIDA-P2P:"))
+                body = mgr.handle_message({"op": "ping", "token": old_tok}, "lan")
+                self.assertFalse(body["ok"])
+            finally:
+                p2p_mod.paths.P2P_FILE = old_file
+
+
 if __name__ == "__main__":
     unittest.main()

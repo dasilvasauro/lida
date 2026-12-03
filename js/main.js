@@ -37,6 +37,7 @@ import { openSearch } from './views/search.js';
 import { fmtInt, fmtTime } from './lib/util.js';
 import { isEssential, appName, appIcon, brandHtml, brandTitle, dbName, lsKey } from './edition.js';
 import { syncMicrosoftCalendar, onCalendar } from './core/calendar.js';
+import { initLocalSync, onLocalSync, syncNow as syncLocalNow, TRANSPORT_LABEL } from './core/local-sync.js';
 
 const getViews = () => (isEssential() ? { hoje: todayView, planejar: planView, habitos: habitsView, eu: meView, ajustes: settingsView } : { hoje: todayView, planejar: planView, habitos: habitsView, loja: shopView, eu: meView, ajustes: settingsView });
 const getNav = () =>
@@ -240,6 +241,7 @@ function shell() {
         ${app.demo ? `<div class="testbar" data-demobar></div>` : ''}
         <header class="topbar"><h1><span class="title-row"><span data-title></span>${isEssential() ? '<span class="edition-tag topbar-tag">Essential</span>' : ''}</span><span class="sub" data-sub></span></h1>
           <button type="button" class="timer-chip" data-timer-chip hidden></button>
+          <button type="button" class="p2p-pill" data-p2p hidden></button>
           <button type="button" class="icon-btn" data-search aria-label="Buscar (/)">${icon('search')}</button>
           <span class="sync-dot" data-dot hidden></span>
           <button type="button" class="me-btn" data-me aria-label="Ajustes e conta"></button></header>
@@ -260,6 +262,36 @@ function shell() {
       dot.title = L[s] || '';
       dot.setAttribute('aria-label', L[s] || '');
     });
+  }
+  if (isEssential() && !app.demo) {
+    const pill = $('[data-p2p]');
+    const paintP2P = (st) => {
+      if (!pill || !pill.isConnected) return;
+      const show = (st.role === 'client' && st.paired) || (st.role === 'host' && st.connected);
+      pill.hidden = !show;
+      if (!show) return;
+      const tr = TRANSPORT_LABEL[st.transport] || '';
+      if (st.syncing) {
+        pill.dataset.s = 'syncing';
+        pill.innerHTML = '<i></i><span>Sincronizando</span>';
+        pill.title = 'Sincronizando alterações entre dispositivos…';
+      } else if (st.connected) {
+        pill.dataset.s = 'on';
+        pill.innerHTML = `<i></i><span>${esc(st.role === 'host' ? `${st.peerName || 'Celular'} · ${tr}` : `Conectado · ${tr}`)}</span>`;
+        pill.title = `Conectado a ${st.peerName || 'dispositivo'} via ${tr}. Clique para sincronizar agora.`;
+      } else {
+        pill.dataset.s = 'off';
+        pill.innerHTML = '<i></i><span>Desconectado</span>';
+        pill.title = `Sem conexão com ${st.peerName || 'computador'}. Alterações offline serão mescladas ao reconectar.`;
+      }
+    };
+    onLocalSync(paintP2P);
+    pill.onclick = async () => {
+      if (isDesktop()) return (location.hash = 'ajustes');
+      const r = await syncLocalNow();
+      if (r?.ok) toast(`Sincronizado via ${TRANSPORT_LABEL[r.transport] || r.transport}.`);
+      else location.hash = 'ajustes';
+    };
   }
   if (app.demo) demobar();
 }
@@ -470,6 +502,7 @@ function start() {
   deepLinks();
   updateWidget();
   initDesktop();
+  if (!app.demo) initLocalSync();
   runDay();
 
   // Virada do dia com o app aberto: fecha o dia anterior, redesenha e reagenda.

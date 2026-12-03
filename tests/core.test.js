@@ -477,3 +477,48 @@ test('Lida Essential: bases separadas, sem XP/ouro/limites de P0 e todos os tema
     ed.setEditionForTest(null);
   }
 });
+
+test('Sincronização direta (local-sync): pareamento, merge por campo offline e tombstone de exclusão', async () => {
+  const { createStore } = await import('../js/core/store.js');
+  const { openDB } = await import('../js/lib/idb.js');
+  const ls = await import('../js/core/local-sync.js');
+
+  const parsed = ls.parsePairCode('LIDA-P2P:' + JSON.stringify({ v: 1, ed: 'essential', name: 'PC-Trabalho', token: 'abc123', port: 47392, hosts: ['192.168.0.10'], bt: 'AA:BB:CC:DD:EE:FF', btCh: 4 }));
+  assert.equal(parsed?.name, 'PC-Trabalho');
+  assert.equal(parsed?.port, 47392);
+  assert.equal(parsed?.bt, 'AA:BB:CC:DD:EE:FF');
+  assert.equal(ls.parsePairCode('invalido'), null);
+
+  const dbA = await openDB('lida3-p2p-test-a');
+  const dbB = await openDB('lida3-p2p-test-b');
+  const storeA = createStore({ name: 'a' });
+  const storeB = createStore({ name: 'b' });
+  await storeA.open(dbA, 'p2p', 'pc-a');
+  await storeB.open(dbB, 'p2p', 'cel-b');
+
+  // Estado inicial compartilhado (t1 e t2 existem nos dois aparelhos).
+  await storeA.save('t1', { title: 'Relatório', notes: '', priority: 'P2' }, 'task');
+  await storeA.save('t2', { title: 'Apagar depois', priority: 'P3' }, 'task');
+  await ls.mergeIncoming(ls.serializeRecords(storeA).records, storeB);
+  assert.equal(storeB.get('t1')?.title, 'Relatório');
+  assert.equal(storeB.get('t2')?.title, 'Apagar depois');
+
+  // Offline: A muda o título de t1 e exclui t2 (tombstone); B muda as notas de t1 e cria t3.
+  await storeA.save('t1', { title: 'Relatório final' }, 'task');
+  await storeA.remove('t2');
+  await storeB.save('t1', { notes: 'Enviar sexta' }, 'task');
+  await storeB.save('t3', { title: 'Tarefa do celular', priority: 'P1' }, 'task');
+
+  // Reconexão: troca bidirecional de deltas (incluindo tombstones).
+  const snapA = ls.serializeRecords(storeA);
+  const snapB = ls.serializeRecords(storeB);
+  await ls.mergeIncoming(snapB.records, storeA);
+  await ls.mergeIncoming(snapA.records, storeB);
+
+  for (const s of [storeA, storeB]) {
+    assert.equal(s.get('t1')?.title, 'Relatório final');
+    assert.equal(s.get('t1')?.notes, 'Enviar sexta');
+    assert.equal(s.get('t2'), null, 'tombstone deve propagar exclusão sem ressuscitar');
+    assert.equal(s.get('t3')?.title, 'Tarefa do celular');
+  }
+});

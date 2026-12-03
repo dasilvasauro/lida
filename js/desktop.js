@@ -22,6 +22,7 @@ import * as notify from './core/notify.js';
 import { today } from './lib/clock.js';
 import { addDays, norm, ymOf, debounce } from './lib/util.js';
 import { isEssential, getEdition } from './edition.js';
+import { serializeRecords, mergeIncoming, maxUOf } from './core/local-sync.js';
 
 const D = () => window.__LIDA_DESKTOP__ || null;
 export const isDesktop = () => !!D();
@@ -62,6 +63,16 @@ export async function configureDesktopShortcut() {
   const r = await post('shortcut', {});
   if (r?.shortcut && window.__LIDA_DESKTOP__) window.__LIDA_DESKTOP__.shortcut = r.shortcut;
   return r;
+}
+
+export async function p2pHostStatus() {
+  if (!isDesktop()) return null;
+  return post('p2p-status', {});
+}
+
+export async function p2pHostRotate() {
+  if (!isDesktop()) return null;
+  return post('p2p-rotate', {});
 }
 
 /* ---------- Conversões para a CLI e os widgets ---------- */
@@ -182,6 +193,12 @@ const pushState = debounce(() => post('state', stateNow()).catch(() => {}), 350)
 const COMMANDS = {
   ping: () => ({ ok: true, version: app.version }),
   status: () => stateNow(),
+  'p2p-info': () => ({ device: app.device, maxU: maxUOf(personal), count: personal.allRecords().length }),
+  'p2p-sync': async ({ records = [], since = '' } = {}) => {
+    const m = await mergeIncoming(records, personal);
+    const out = serializeRecords(personal, since);
+    return { device: app.device, merged: m.merged, maxU: out.maxU, records: out.records };
+  },
 
   tasks: ({ view = 'hoje', project } = {}) => ({ view, tasks: taskList(P(), view, project) }),
   projects: () => {

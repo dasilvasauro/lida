@@ -39,6 +39,7 @@ from PySide6.QtWebEngineWidgets import QWebEngineView  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMainWindow, QMenu, QMessageBox, QSystemTrayIcon  # noqa: E402
 
 from .hotkey import GlobalHotkey, ShortcutDialog  # noqa: E402
+from .p2p import P2PManager  # noqa: E402
 from .tray_widget import TrayWidget  # noqa: E402
 
 ACTIONS = {
@@ -104,6 +105,7 @@ class Bridge(QObject):
     show = Signal(str)
     widget = Signal(str)
     shortcut_req = Signal(object)
+    bridge_p2p = Signal()
     quit = Signal()
     shot = Signal(str, int, int)
 
@@ -164,6 +166,7 @@ class Window(QMainWindow):
         self.bridge.show.connect(self.show_window)
         self.bridge.widget.connect(self._on_widget_cmd)
         self.bridge.shortcut_req.connect(self._on_shortcut_req)
+        self.bridge.bridge_p2p.connect(self._push_p2p_status)
         self.bridge.quit.connect(self.quit)
         self.bridge.shot.connect(lambda p, w, h: (self.resize(w, h), QTimer.singleShot(900, lambda: self.grab().save(p))))
 
@@ -213,6 +216,7 @@ class Window(QMainWindow):
             on_state=lambda data: self.bridge.state.emit(json.dumps(data)),
             on_python=self._python_cmd,
         )
+        self.p2p = P2PManager(self.hub, on_change=self.bridge.bridge_p2p.emit)
         try:
             self.http = make_http(
                 self.hub,
@@ -221,6 +225,7 @@ class Window(QMainWindow):
                 ms_login=self._microsoft_login,
                 ms_refresh=self._microsoft_refresh,
                 on_shortcut=self._shortcut_from_web,
+                p2p=self.p2p,
             )
         except OSError as e:
             QMessageBox.critical(None, self.app_name, f"A porta {paths.PORT} já está em uso ({e}). Feche o outro programa ou defina LIDA_PORT.")
@@ -228,6 +233,7 @@ class Window(QMainWindow):
         serve(self.http)
         self.sock = make_socket(self.hub)
         serve(self.sock)
+        self.p2p.start()
 
         self._build_menus()
         self._build_tray()
@@ -296,6 +302,13 @@ class Window(QMainWindow):
             box["out"] = {"shortcut": self.shortcut_str}
         finally:
             box["ev"].set()
+
+    def _push_p2p_status(self):
+        if hasattr(self, "p2p"):
+            st = self.p2p.status()
+            self.page.runJavaScript(
+                f"window.dispatchEvent(new CustomEvent('lida-p2p-host', {{ detail: {json.dumps(st, ensure_ascii=False)} }}));"
+            )
 
     # ---------- Widget rápido na bandeja + atalho global ----------
     def _on_widget_cmd(self, action):
@@ -372,6 +385,8 @@ class Window(QMainWindow):
     def quit(self):
         self.settings.setValue("geometry", self.saveGeometry())
         self.hotkey.dispose()
+        if hasattr(self, "p2p"):
+            self.p2p.stop()
         if hasattr(self, "widget"):
             self.widget.hide()
         mark_stopped()
@@ -629,6 +644,12 @@ class Window(QMainWindow):
             parts.append(f"Hoje: {t.get('done', 0)} de {t.get('total', 0)} tarefas")
         if self.shortcut_str:
             parts.append(f"Widget rápido: {self.shortcut_str}")
+        if hasattr(self, "p2p"):
+            connected = [p for p in self.p2p.active_peers() if p.get("connected")]
+            if connected:
+                tr_map = {"usb": "USB", "bluetooth": "Bluetooth", "lan": "Rede local"}
+                p0 = connected[0]
+                parts.append(f"Conectado: {p0['name']} ({tr_map.get(p0['transport'], p0['transport'])})")
         self.tray.setToolTip("\n".join(parts))
         title = self.app_name
         if running:

@@ -44,8 +44,10 @@ IPC_FILE = Path()
 OAUTH_FILE = Path()
 MS_OAUTH_FILE = Path()
 MS_TOKEN_FILE = Path()
+P2P_FILE = Path()
 AUTOSTART_FILE = Path()
 PORT = 47390
+P2P_PORT = 47393
 
 
 def _default_web_dir(data_dir):
@@ -73,7 +75,7 @@ def configure_edition(edition="standard"):
     global EDITION, IS_ESSENTIAL, APP_NAME, APP_SLUG, DEFAULT_SHORTCUT
     global DATA_DIR, CONFIG_DIR, CACHE_DIR, RUNTIME, WEB_DIR, PROFILE_DIR
     global STATE_FILE, LAST_FILE, SOCKET, IPC_FILE
-    global OAUTH_FILE, MS_OAUTH_FILE, MS_TOKEN_FILE, AUTOSTART_FILE, PORT
+    global OAUTH_FILE, MS_OAUTH_FILE, MS_TOKEN_FILE, P2P_FILE, AUTOSTART_FILE, PORT, P2P_PORT
 
     EDITION = "essential" if str(edition).lower() == "essential" else "standard"
     IS_ESSENTIAL = EDITION == "essential"
@@ -111,10 +113,12 @@ def configure_edition(edition="standard"):
     OAUTH_FILE = CONFIG_DIR / "google-oauth.json"
     MS_OAUTH_FILE = CONFIG_DIR / "microsoft-oauth.json"
     MS_TOKEN_FILE = CONFIG_DIR / "microsoft-token.json"
+    P2P_FILE = CONFIG_DIR / "p2p-sync.json"
 
     # Porta fixa por edição: IndexedDB/origem ficam ligados à porta (47390 Lida, 47391 Essential).
     default_port = 47391 if IS_ESSENTIAL else 47390
     PORT = int(os.environ.get("LIDA_PORT") or default_port)
+    P2P_PORT = int(os.environ.get("LIDA_P2P_PORT") or (47392 if IS_ESSENTIAL else 47393))
 
 
 def ensure_dirs():

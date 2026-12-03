@@ -7,7 +7,7 @@ Tarefas e hábitos num só lugar — disponível em duas edições com bases tot
 
 Funciona no navegador (PWA), no **Android** (APKs separados), no **Windows** (executáveis `.exe` separados com widget rápido na bandeja e atalho global personalizável) e no **Linux** (Qt/PySide6), offline e com criptografia ponta a ponta no aparelho.
 
-> **Lida 3 — alfa 25 (com chegada do Lida Essential e port para Windows).** Esta é a base moderna do Lida, na mesma arquitetura do Pago e do Zelo.
+> **Lida 3 — alfa 26 (Lida Essential com sincronização direta via USB, Bluetooth e Rede local + port para Windows).** Esta é a base moderna do Lida, na mesma arquitetura do Pago e do Zelo.
 
 ---
 
@@ -54,7 +54,8 @@ Funciona no navegador (PWA), no **Android** (APKs separados), no **Windows** (ex
 | alfa 6 | **IPL** revisado com gráfico e explicação, **resumo do dia** e **do mês**, subtarefas visíveis e recolhíveis, editar segurando, seletor de horário próprio, água com copo e garrafa, qualquer emoji nos hábitos, avisos dispensáveis, mais lembretes (antecedência, atrasadas, hábitos, caixa de entrada, aviso com o app aberto), **cronômetro na notificação** (Live Update no Android 16) | Pronta |
 | alfa 7 | **Foco global** (tarefa em foco e cronômetros sincronizados entre aparelhos), **Painel** em telas largas (Hoje + Planejar + resumo), notificação do foco colorida, **relógio flutuante** e widget **Anéis** no Android, tamanho real da interface, constância da água, hábitos em dia de folga, reflexões em tela cheia | Pronta |
 | alfa 8 | **Lida para Linux** (Qt/PySide6): menu global do KDE, bandeja, CLI `lida`, widgets do Plasma (foco/Pomodoro e Anéis), script de instalação | Pronta |
-| alfa 25 | **Lida para Windows** (widget rápido na bandeja com atalho global personalizável, CLI, build `.exe` no Actions) e **Lida Essential** (versão sem gamificação, ícone verde-esmeralda próprio, bases separadas, todos os temas e conjuntos de sons liberados, login e calendário Microsoft, APK e `.exe` separados) | **Esta versão** |
+| alfa 25 | **Lida para Windows** (widget rápido na bandeja com atalho global personalizável, CLI, build `.exe` no Actions) e **Lida Essential** (versão sem gamificação, ícone verde-esmeralda próprio, bases separadas, todos os temas e conjuntos de sons liberados, login e calendário Microsoft, APK e `.exe` separados) | Pronta |
+| alfa 26 | **Sincronização direta sem nuvem (Lida Essential)**: sincronize Windows ↔ Android direto por **cabo USB** (`adb reverse` automático), **Bluetooth RFCOMM** nativo ou **Rede local / Tethering USB**, com pareamento por QR Code, indicador ao vivo na barra superior e merge campo a campo com **tombstones** para edições e exclusões offline sem conflito | **Esta versão** |
 
 ## Como o jogo funciona
 
@@ -328,6 +329,18 @@ O Lida Essential já suporta login com **Google** e **Microsoft** (incluindo lei
 4. **No APK Android separado (`Lida-Essential-*.apk`):**
    - No Firebase Console > Configurações do projeto > Adicionar app Android com pacote `io.github.dasilvasauro.lida.essential` (usando o mesmo SHA-1/SHA-256 da sua chave).
    - Baixe o `google-services.json` atualizado (ele traz os dois apps juntos) e atualize o segredo `GOOGLE_SERVICES_JSON` (ou salve separado em `GOOGLE_SERVICES_ESSENTIAL_JSON`).
+
+### Sincronização direta (USB, Bluetooth e Rede local — sem nuvem)
+
+Para quem usa o **Lida Essential** no ambiente de trabalho e não pode configurar OAuth/nuvem, é possível sincronizar diretamente o **PC (Windows/Linux)** com o **celular (Android)**:
+
+- **Pareamento único por QR Code:** no PC, abra **Ajustes → Sincronização direta → Parear celular (QR Code)**. No celular, escaneie o QR Code (ou cole o código) em **Ajustes → Sincronização direta**.
+- **Três transportes automáticos (mesmo protocolo):**
+  1. **Cabo USB (Depuração USB):** o app desktop detecta o celular via `adb` e cria o túnel `adb reverse` automaticamente (requer *Depuração USB* ligada no Android e `adb` / Android Platform-Tools no PATH do Windows).
+  2. **Bluetooth (RFCOMM nativo):** pareie o celular no Bluetooth do Windows, escolha o PC em **Ajustes → Computador no Bluetooth** no Android e sincronize sem cabo nem Wi-Fi.
+  3. **Rede local / Tethering USB:** funciona automaticamente quando ambos estão no mesmo Wi-Fi ou com Ancoragem USB ativa.
+- **Indicador claro de conexão:** um selo ao vivo na barra superior mostra `Conectado · USB`, `Conectado · Bluetooth`, `Conectado · Rede local`, `Sincronizando…` ou `Desconectado`.
+- **Sem conflitos e com tombstones:** cada registro usa relógio lógico híbrido (HLC) por campo (`fv`) e marcação de exclusão (`del: true`). Edições offline em campos diferentes coexistem e exclusões feitas offline se propagam sem ressuscitar tarefas ao reconectar.
 
 ## Lembretes
 

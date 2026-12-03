@@ -29,7 +29,7 @@ export async function qrSvg(text) {
 /* ---------- Leitor pela câmera ----------
    Usa o leitor nativo do navegador (BarcodeDetector) quando existe; senão, decodifica os quadros
    do vídeo com jsQR, carregado só nesse momento. Resolve com o texto lido, ou null se cancelado. */
-export function scanQR({ title = 'Ler QR Code do convite' } = {}) {
+export function scanQR({ title = 'Ler QR Code do convite', validate = parseInvite, invalidMsg = 'Esse QR Code não é um convite do Lida.' } = {}) {
   return new Promise((resolve) => {
     const wrap = document.createElement('div');
     wrap.className = 'scan';
@@ -112,11 +112,11 @@ export function scanQR({ title = 'Ler QR Code do convite' } = {}) {
         try {
           const text = await detect();
           if (text) {
-            if (parseInvite(text)) {
+            if (!validate || validate(text)) {
               haptic('add');
               return finish(text);
             }
-            msg.textContent = 'Esse QR Code não é um convite do Lida.';
+            msg.textContent = invalidMsg;
           }
         } catch {
           /* quadro ainda não disponível */
