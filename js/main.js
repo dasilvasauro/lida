@@ -35,17 +35,27 @@ import { openPomodoro, initTimers, paintChip, pickFocus } from './views/focus.js
 import { openBrain } from './views/brain.js';
 import { openSearch } from './views/search.js';
 import { fmtInt, fmtTime } from './lib/util.js';
+import { isEssential, appName, brandHtml, brandTitle, dbName, lsKey } from './edition.js';
+import { syncMicrosoftCalendar, onCalendar } from './core/calendar.js';
 
-const VIEWS = { hoje: todayView, planejar: planView, habitos: habitsView, loja: shopView, eu: meView, ajustes: settingsView };
-const NAV = [
-  ['hoje', 'Hoje', 'today'],
-  ['planejar', 'Planejar', 'upcoming'],
-  ['habitos', 'Hábitos', 'habit'],
-  ['loja', 'Loja', 'shop'],
-  ['eu', 'Eu', 'user'],
-];
-const ORDER = [...NAV.map((n) => n[0]), 'ajustes'];
-const DB_NAME = () => (app.demo ? 'lida3-demo' : 'lida3');
+const getViews = () => (isEssential() ? { hoje: todayView, planejar: planView, habitos: habitsView, eu: meView, ajustes: settingsView } : { hoje: todayView, planejar: planView, habitos: habitsView, loja: shopView, eu: meView, ajustes: settingsView });
+const getNav = () =>
+  isEssential()
+    ? [
+        ['hoje', 'Hoje', 'today'],
+        ['planejar', 'Planejar', 'upcoming'],
+        ['habitos', 'Hábitos', 'habit'],
+        ['eu', 'Eu', 'user'],
+      ]
+    : [
+        ['hoje', 'Hoje', 'today'],
+        ['planejar', 'Planejar', 'upcoming'],
+        ['habitos', 'Hábitos', 'habit'],
+        ['loja', 'Loja', 'shop'],
+        ['eu', 'Eu', 'user'],
+      ];
+const getOrder = () => [...getNav().map((n) => n[0]), 'ajustes'];
+const DB_NAME = () => dbName(app.demo);
 
 let current = null;
 let lastTab = 'em-breve';
@@ -81,17 +91,18 @@ matchMedia('(prefers-color-scheme: light)').addEventListener?.('change', () => {
 
 async function boot() {
   document.documentElement.classList.toggle('is-native', isNative()); // antes da aparência (tamanho padrão)
+  document.documentElement.classList.toggle('is-essential', isEssential());
   appearance();
   initTips();
   initSound();
   const inv = location.hash.match(/^#convite=([^&]+)/);
   if (inv) {
-    sessionStorage.setItem('lida.invite', decodeURIComponent(inv[1]));
+    sessionStorage.setItem(lsKey('invite'), decodeURIComponent(inv[1]));
     history.replaceState(null, '', location.pathname + location.search);
   }
-  if (!window.isSecureContext || !crypto.subtle) throw new Error('o Lida precisa ser aberto por HTTPS ou por localhost: endereços como http://192.168… não liberam a criptografia do navegador.');
+  if (!window.isSecureContext || !crypto.subtle) throw new Error(`o ${appName()} precisa ser aberto por HTTPS ou por localhost: endereços como http://192.168… não liberam a criptografia do navegador.`);
   registerSW();
-  app.demo = ls.get('lida.demo') === '1';
+  app.demo = ls.get(lsKey('demo')) === '1';
   initClock(app.demo);
   document.documentElement.classList.toggle('is-demo', app.demo);
   document.documentElement.classList.toggle('is-native', isNative());
@@ -109,7 +120,7 @@ async function boot() {
   let key = null;
   let res = null;
   if (!sid) {
-    if (cloud.googleAvailable()) {
+    if (cloud.anyCloudAvailable()) {
       try {
         const u = await cloud.currentUser();
         if (u) res = await gate.afterGoogle(u);
@@ -117,21 +128,21 @@ async function boot() {
         /* sem rede: segue para a tela inicial */
       }
     }
-    if (!res && ls.get('lida.intro') !== '1') await gate.intro();
+    if (!res && ls.get(lsKey('intro')) !== '1') await gate.intro();
     res ||= await gate.welcome();
     ({ sid, key } = res);
-    Object.assign(app, { sid, wrap: res.wrap, mode: res.mode, me: res.uid, user: res.user || null });
-    for (const [k, v] of Object.entries({ sid, wrap: res.wrap, mode: res.mode, uid: res.uid })) await idb.put('meta', v, k);
-    if (ls.get('lida.requirePass') !== '1') await idb.put('meta', key, 'key');
+    Object.assign(app, { sid, wrap: res.wrap, mode: res.mode, me: res.uid, user: res.user || null, provider: res.provider || cloud.userProvider(res.user) });
+    for (const [k, v] of Object.entries({ sid, wrap: res.wrap, mode: res.mode, uid: res.uid, provider: app.provider })) await idb.put('meta', v, k);
+    if (ls.get(lsKey('requirePass')) !== '1') await idb.put('meta', key, 'key');
   } else {
-    Object.assign(app, { sid, wrap: await idb.get('meta', 'wrap'), mode: await idb.get('meta', 'mode'), me: await idb.get('meta', 'uid') });
-    if (ls.get('lida.requirePass') !== '1') key = await idb.get('meta', 'key');
+    Object.assign(app, { sid, wrap: await idb.get('meta', 'wrap'), mode: await idb.get('meta', 'mode'), me: await idb.get('meta', 'uid'), provider: (await idb.get('meta', 'provider')) || null });
+    if (ls.get(lsKey('requirePass')) !== '1') key = await idb.get('meta', 'key');
     if (!key) key = await gate.unlock(app.wrap);
   }
   app.key = key;
   personal.setMe(app.me);
   const opened = await personal.init(idb, key);
-  if (res?.legacy) await importLegacy(res.legacy);
+  if (res?.legacy && !isEssential()) await importLegacy(res.legacy);
   if (app.mode === 'cloud') await startCloud(idb);
   gate.closeGate();
   start();
@@ -154,13 +165,16 @@ async function startCloud(idb) {
     let user = await cloud.currentUser();
     if (!user) {
       gate.closeGate();
-      user = await gate.signInAgain();
+      user = await gate.signInAgain(app.provider);
       if (!user) return; // segue sem sincronizar nesta sessão
     }
-    if (user.uid !== app.me) return toast('Esta conta Google é diferente da usada neste aparelho.');
+    if (user.uid !== app.me) return toast('Esta conta é diferente da usada neste aparelho.');
     app.user = user;
+    app.provider = cloud.userProvider(user) || app.provider;
+    await idb.put('meta', app.provider, 'provider');
     app.sync = createSync(personal, { sid: app.sid, uid: app.me, idb });
     await app.sync.start();
+    if (isEssential() && app.provider === 'microsoft') syncMicrosoftCalendar().catch(() => {});
   } catch {
     // Sem rede ou SDK indisponível: segue offline com os dados do aparelho.
   }
@@ -207,10 +221,11 @@ async function bootDemo(idb) {
 
 /* ---------- Casca ---------- */
 function shell() {
+  const nav = getNav();
   document.getElementById('app').innerHTML = `
     <nav class="nav" aria-label="Seções">
-      <a class="brand" href="#hoje"><img src="icons/pwa-192x192.png" alt="" width="28" height="28"><span>Lida</span></a>
-      ${NAV.map(([id, label, ic]) => `<a href="#${id}" data-nav="${id}">${icon(ic)}<span>${label}</span><span class="count" data-count="${id}"></span></a>`).join('')}
+      <a class="brand" href="#hoje"><img src="icons/pwa-192x192.png" alt="" width="28" height="28">${brandHtml()}</a>
+      ${nav.map(([id, label, ic]) => `<a href="#${id}" data-nav="${id}">${icon(ic)}<span>${label}</span><span class="count" data-count="${id}"></span></a>`).join('')}
       <span class="nav-pill" aria-hidden="true"></span>
       <div class="rail-tools rail-projects" data-railproj hidden></div>
       <div class="rail-tools"><span>Ferramentas</span>
@@ -223,7 +238,7 @@ function shell() {
     <div class="main-col">
       <div class="head">
         ${app.demo ? `<div class="testbar" data-demobar></div>` : ''}
-        <header class="topbar"><h1><span data-title></span><span class="sub" data-sub></span></h1>
+        <header class="topbar"><h1><span class="title-row"><span data-title></span>${isEssential() ? '<span class="edition-tag topbar-tag">Essential</span>' : ''}</span><span class="sub" data-sub></span></h1>
           <button type="button" class="timer-chip" data-timer-chip hidden></button>
           <button type="button" class="icon-btn" data-search aria-label="Buscar (/)">${icon('search')}</button>
           <span class="sync-dot" data-dot hidden></span>
@@ -273,6 +288,8 @@ function route() {
     if (pm) planView.pid = decodeURIComponent(pm[1]);
     h = 'planejar';
   }
+  const VIEWS = getViews();
+  const ORDER = getOrder();
   const next = VIEWS[h] ? h : 'hoje';
   const prev = current;
   const changed = next !== prev;
@@ -294,7 +311,7 @@ function route() {
   me.innerHTML = current === 'eu' ? icon('settings') : current === 'ajustes' ? icon('back') : avatar(30);
   me.setAttribute('aria-label', current === 'eu' ? 'Ajustes' : current === 'ajustes' ? 'Voltar para Eu' : 'Abrir a aba Eu');
   document.querySelector('.fab').hidden = !['hoje', 'planejar'].includes(current) || (current === 'planejar' && planView.tab === 'projetos');
-  document.title = current === 'hoje' ? 'Lida' : `${v.title} · Lida`;
+  document.title = current === 'hoje' ? brandTitle() : brandTitle(v.title);
   const TABS = ['em-breve', 'entrada', 'projetos', 'projeto'];
   const dir = !prev ? 'up' : changedTab && !changed ? (TABS.indexOf(planView.tab) >= TABS.indexOf(lastTab) ? 'left' : 'right') : ORDER.indexOf(next) >= ORDER.indexOf(prev) ? 'left' : 'right';
   lastTab = planView.tab;
@@ -317,7 +334,7 @@ window.addEventListener('resize', () => movePill());
 
 // animate: false | 'up' (entrada) | 'left' | 'right' (direção da troca de seção).
 // Em telas largas, Hoje e Planejar viram uma tela só (o Painel).
-const viewOf = () => (document.body.classList.contains('is-board') && (current === 'hoje' || current === 'planejar') ? boardView : VIEWS[current]);
+const viewOf = () => (document.body.classList.contains('is-board') && (current === 'hoje' || current === 'planejar') ? boardView : getViews()[current]);
 
 function render(animate = false) {
   const el = document.getElementById('view');
@@ -422,7 +439,7 @@ function deepLinks() {
   const A = plugin('App');
   if (!A) return;
   const go = (url) => {
-    const m = String(url || '').match(/^lida:\/\/([a-z-]+)/);
+    const m = String(url || '').match(/^lida(?:-essential)?:\/\/([a-z-]+)/);
     if (m) location.hash = m[1];
   };
   A.addListener('appUrlOpen', (e) => go(e?.url));
@@ -441,6 +458,7 @@ function start() {
   personal.subscribe(rerender);
   personal.subscribe(reschedule);
   personal.subscribe(updateWidget);
+  onCalendar(rerender);
   notify.initNotify((r) => (location.hash = r), onNotifyAction, onInApp);
   reschedule();
   route();
@@ -482,7 +500,10 @@ function start() {
       e.preventDefault();
       openSearch();
     }
-    else if (/^[1-5]$/.test(e.key)) location.hash = ORDER[Number(e.key) - 1];
+    else if (/^[1-5]$/.test(e.key)) {
+      const target = getNav()[Number(e.key) - 1]?.[0];
+      if (target) location.hash = target;
+    }
   });
 }
 
@@ -492,7 +513,7 @@ async function onNotifyAction(action, extra = {}) {
   if (action === 'done' && t) {
     if (!t.done) {
       const res = await toggleTask(t.id);
-      toast(res?.reward?.xp ? `"${t.title}" concluída · +${res.reward.xp} XP` : `"${t.title}" concluída`);
+      toast(!isEssential() && res?.reward?.xp ? `"${t.title}" concluída · +${res.reward.xp} XP` : `"${t.title}" concluída`);
     }
   } else if (action === 'snooze' && t) {
     await notify.scheduleOne({ key: `snooze:${t.id}`, at: Date.now() + 3600000, title: t.title, body: 'Lembrete adiado em 1 hora', summary: 'Tarefas', actions: 'TASK', route: `tarefa-${t.id}`, extra: { taskId: t.id } });
@@ -622,17 +643,17 @@ Object.assign(app.actions, {
     setPref('showDone', on);
     render(false);
   },
-  async connectGoogle() {
+  async connectGoogle(provider = 'google') {
     try {
-      const user = await cloud.signIn();
+      const user = provider === 'microsoft' ? await cloud.signInWithMicrosoft({ withCalendar: true }) : await cloud.signIn();
       if (!user) return;
       const profile = await cloud.getProfile(user.uid);
       if (profile?.personal && profile.personal !== app.sid) {
         const ok = await new Promise((resolve) => {
           let r = false;
           sheet({
-            title: 'Conta já usada no Lida',
-            body: `<p class="sheet-text">Esta conta Google já tem dados no Lida 3. Entrar nela substitui o que está neste aparelho.</p>
+            title: `Conta já usada no ${appName()}`,
+            body: `<p class="sheet-text">Esta conta já tem dados no ${esc(appName())}. Entrar nela substitui o que está neste aparelho.</p>
               <div class="sheet-actions"><button type="button" class="btn ghost" data-no>Cancelar</button><button type="button" class="btn danger" data-yes>Usar os dados da conta</button></div>`,
             onMount(el, close) {
               el.querySelector('[data-no]').onclick = close;
@@ -648,17 +669,19 @@ Object.assign(app.actions, {
         return;
       }
       if (!profile?.personal) await cloud.createSpace(app.sid, app.wrap, user.uid, { kind: 'personal' });
-      Object.assign(app, { mode: 'cloud', me: user.uid, user });
+      const prov = cloud.userProvider(user) || provider;
+      Object.assign(app, { mode: 'cloud', me: user.uid, user, provider: prov });
       await personal.claimLocal(user.uid);
-      for (const [k, v] of Object.entries({ mode: 'cloud', uid: user.uid })) await app.idb.put('meta', v, k);
+      for (const [k, v] of Object.entries({ mode: 'cloud', uid: user.uid, provider: prov })) await app.idb.put('meta', v, k);
       app.sync = createSync(personal, { sid: app.sid, uid: app.me, idb: app.idb });
       await app.sync.start();
+      if (isEssential() && prov === 'microsoft') syncMicrosoftCalendar({ force: true }).catch(() => {});
       toast('Conta conectada. Seus dados estão sendo enviados, já cifrados.');
       shell();
       updateNavMode();
       route();
     } catch (e) {
-      toast('Não foi possível conectar: ' + (e.message || e.code));
+      toast('Não foi possível conectar: ' + (cloud.authErrorMessage(e) || e.message || e.code));
     }
   },
   async signOut() {
@@ -675,10 +698,10 @@ Object.assign(app.actions, {
     location.reload();
   },
   async setRequirePass(on) {
-    ls.set('lida.requirePass', on ? '1' : '0');
+    ls.set(lsKey('requirePass'), on ? '1' : '0');
     if (on) await app.idb.del('meta', 'key');
     else await app.idb.put('meta', app.key, 'key');
-    toast(on ? 'A senha será pedida sempre que o Lida abrir' : 'Este aparelho abre o Lida sem pedir a senha');
+    toast(on ? `A senha será pedida sempre que o ${appName()} abrir` : `Este aparelho abre o ${appName()} sem pedir a senha`);
   },
   changePass() {
     sheet({
@@ -709,14 +732,14 @@ Object.assign(app.actions, {
     });
   },
   toggleDemo() {
-    ls.set('lida.demo', app.demo ? '0' : '1');
+    ls.set(lsKey('demo'), app.demo ? '0' : '1');
     location.hash = '';
     location.reload();
   },
   async resetDemo() {
     resetClock();
     app.idb.close();
-    await deleteDB('lida3-demo');
+    await deleteDB(dbName(true));
     location.hash = '';
     location.reload();
   },
@@ -724,7 +747,7 @@ Object.assign(app.actions, {
 
 /* ---------- Service worker (só na web) ---------- */
 function registerSW() {
-  // No app Linux os arquivos vêm do próprio app (sem cache de service worker).
+  // No app desktop os arquivos vêm do próprio app (sem cache de service worker).
   if (isNative() || isDesktop() || !('serviceWorker' in navigator) || location.protocol === 'file:') return;
   navigator.serviceWorker
     .register('sw.js')
@@ -732,7 +755,7 @@ function registerSW() {
       reg.addEventListener('updatefound', () => {
         const w = reg.installing;
         w?.addEventListener('statechange', () => {
-          if (w.state === 'installed' && navigator.serviceWorker.controller) toast('Nova versão do Lida disponível', { action: 'Atualizar', onAction: () => w.postMessage('skip'), ms: 8000 });
+          if (w.state === 'installed' && navigator.serviceWorker.controller) toast(`Nova versão do ${appName()} disponível`, { action: 'Atualizar', onAction: () => w.postMessage('skip'), ms: 8000 });
         });
       });
     })
@@ -750,5 +773,5 @@ boot().catch((e) => {
   document.getElementById('boot')?.remove();
   const g = document.getElementById('gate');
   g.hidden = false;
-  g.innerHTML = `<div class="gate-card"><h1>Lida</h1><p class="gate-lead">Não foi possível abrir o app: ${esc(e.message || e)}</p><button class="btn primary wide" onclick="location.reload()">Tentar de novo</button></div>`;
+  g.innerHTML = `<div class="gate-card"><h1 class="brand-heading">${brandHtml()}</h1><p class="gate-lead">Não foi possível abrir o app: ${esc(e.message || e)}</p><button class="btn primary wide" onclick="location.reload()">Tentar de novo</button></div>`;
 });

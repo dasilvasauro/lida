@@ -3,9 +3,14 @@ import { fmtInt, plural } from '../lib/util.js';
 import { toast } from '../ui/ui.js';
 import { play } from '../core/sound.js';
 import { levelUp } from '../ui/reward.js';
+import { isEssential } from '../edition.js';
 
 // res: resultado de game.commit (levelUp, cards, vouchers). reward: { xp, gold, parts }.
 export function celebrate(label, reward, res = {}, { undo } = {}) {
+  if (isEssential()) {
+    toast(label, undo ? { action: 'Desfazer', onAction: undo } : {});
+    return;
+  }
   const r = reward || {};
   const bits = [];
   if (r.xp) bits.push(`${r.xp > 0 ? '+' : ''}${fmtInt(r.xp)} XP`);

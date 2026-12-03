@@ -12,6 +12,9 @@ import { taskList, bindTasks, quickAdd, bindQuick, sprintCard, bindSprint } from
 import { moodPicker, bindMood } from './me.js';
 import { focusCard, bindFocusCard } from './focus.js';
 import { focusedTask } from '../core/focus.js';
+import { isEssential } from '../edition.js';
+import { eventsOn, fmtEventRange } from '../core/calendar.js';
+import { addTask } from '../core/tasks.js';
 
 function greeting() {
   const h = now().getHours();
@@ -34,7 +37,7 @@ export const todayView = {
         total ? `${fmtInt(B.doneToday.length)} de ${plural(total, 'tarefa concluída', 'tarefas concluídas')} hoje` : 'Nenhuma tarefa marcada para hoje'
       }</p></div>${total ? ring(B.doneToday.length / total, { size: 48, stroke: 5, label: `${B.doneToday.length} de ${total} concluídas` }) : ''}</div>
       ${focusCard(S)}
-      ${checkinCard(S, day)}
+      ${isEssential() ? '' : checkinCard(S, day)}
       ${moodPicker(S, day)}
       <div class="tools">
         ${focusedTask(S) ? '' : `<button type="button" class="tool" data-tool="pick-focus">${icon('target')}<span>Focar</span></button>`}
@@ -42,13 +45,14 @@ export const todayView = {
         <button type="button" class="tool" data-tool="brain">${icon('brain')}<span>Esvaziar a mente</span>${S.brain.length ? `<small>${S.brain.length}</small>` : ''}</button>
       </div>
       ${B.sprint ? sprintCard(B.sprint) : ''}
+      ${calendarBlock(day)}
       ${
         B.overdue.length
           ? `<section class="block"><div class="block-head"><h2>Atrasadas<span class="count">${B.overdue.length}</span></h2><button type="button" class="link" data-resched>Trazer para hoje</button></div>${taskList(B.overdue, { S })}</section>`
           : ''
       }
       ${
-        B.failedToday.length
+        !isEssential() && B.failedToday.length
           ? `<section class="block failed-block"><div class="block-head"><h2>Venceram ontem<span class="count">${B.failedToday.length}</span></h2><button type="button" class="link" data-retry>Reagendar para hoje</button></div>
             <p class="hint">Ainda dá para concluir, mas sem recompensa. Reagendar devolve a tarefa para hoje.</p>${taskList(B.failedToday, { S })}</section>`
           : ''
@@ -69,6 +73,7 @@ export const todayView = {
     bindMood(el);
     bindCheckin(el);
     bindFocusCard(el);
+    bindCalendar(el);
     el.querySelectorAll('[data-tool]').forEach((b) => (b.onclick = () => app.actions.tool(b.dataset.tool)));
     el.querySelector('[data-resched]')?.addEventListener('click', async () => {
       const ids = B.overdue.map((t) => t.id);
@@ -152,10 +157,11 @@ export const planView = {
         days
           .map(
             (d, i) => `<section class="block day-block" style="--i:${i}"><div class="block-head"><h2>${esc(daysBetween(day, d) < 7 ? relDay(d, day) : cap(WD[weekday(d)]))}<span class="count">${esc(fmtDayLong(d).split(', ')[1] || '')}</span></h2></div>
-          ${taskList(groups.get(d), { S })}${quickAdd({ due: d })}</section>`,
+          ${calendarBlock(d, { compact: true })}${taskList(groups.get(d), { S })}${quickAdd({ due: d })}</section>`,
           )
           .join('');
       bindTasks(el);
+      bindCalendar(el);
       el.querySelectorAll('.day-block').forEach(bindQuick);
     }
     el.querySelectorAll('[data-tab]').forEach(
@@ -240,5 +246,46 @@ function bindCheckin(el) {
     }, 700);
     if (!r) return;
     setTimeout(() => celebrate(r.n === 7 ? 'Semana completa! Prêmio máximo' : `Prêmio do dia ${r.n}`, { xp: r.prize.xp || 0, gold: r.prize.gold }, r), 250);
+  });
+}
+
+/* ---------- Calendário Microsoft (somente leitura) ---------- */
+function calendarBlock(day, { compact = false } = {}) {
+  const list = eventsOn(day);
+  if (!list.length) return '';
+  const rows = list
+    .map((ev) => {
+      const time = fmtEventRange(ev);
+      const href = ev.onlineUrl || ev.link;
+      return `<li class="cal-ev">
+        <span class="cal-time">${esc(time || 'Evento')}</span>
+        <span class="grow"><b class="cal-title">${esc(ev.title)}</b>${ev.location ? `<small class="cal-loc">${esc(ev.location)}</small>` : ''}</span>
+        <span class="cal-acts">
+          ${href ? `<a class="icon-btn" href="${esc(href)}" target="_blank" rel="noopener" aria-label="Abrir evento">${icon('out', 'sm')}</a>` : ''}
+          <button type="button" class="icon-btn" data-cal-task="${esc(JSON.stringify({ title: ev.title, due: ev.date, time: ev.startTime || undefined, notes: ev.location || undefined }))}" title="Transformar em tarefa" aria-label="Transformar em tarefa">${icon('plus', 'sm')}</button>
+        </span>
+      </li>`;
+    })
+    .join('');
+  if (compact) return `<ul class="cal-list compact" aria-label="Agenda Microsoft">${rows}</ul>`;
+  return `<section class="block cal-block"><div class="block-head"><h2>Agenda Microsoft<span class="count">${list.length}</span></h2><a href="#ajustes" class="link">Ajustes</a></div><ul class="cal-list">${rows}</ul></section>`;
+}
+
+function bindCalendar(el) {
+  el.querySelectorAll('[data-cal-task]').forEach((b) => {
+    b.onclick = async () => {
+      try {
+        const d = JSON.parse(b.dataset.calTask);
+        const id = await addTask({ title: d.title, due: d.due, time: d.time, notes: d.notes });
+        if (id) {
+          app.lastAdded = id;
+          play('tick');
+          haptic('add');
+          toast(`"${d.title}" adicionada às tarefas.`);
+        }
+      } catch {
+        /* ignora */
+      }
+    };
   });
 }

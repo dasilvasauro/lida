@@ -11,6 +11,8 @@
 //   p0..p4                            cores das prioridades (P0 crítica … P4 sem prioridade)
 // Todas as combinações de texto foram escolhidas para contraste legível (≥ 4.5:1 para text e muted).
 
+import { isEssential, lsKey } from '../edition.js';
+
 const T = {
   grafite: {
     name: 'Grafite', scheme: 'dark',
@@ -121,7 +123,7 @@ const T = {
 export const THEMES = T;
 export const THEME_ORDER = ['sistema', 'grafite', 'claro', 'amoled', 'suave', 'manteiga', 'marinho', 'darcula', 'cinza', 'aqua', 'rosa', 'laranja', 'tomate', 'matrix'];
 export const themeName = (id) => (id === 'sistema' ? 'Automático' : T[id]?.name || id);
-export const isFreeTheme = (id) => id === 'sistema' || id === 'grafite' || id === 'claro';
+export const isFreeTheme = (id) => isEssential() || id === 'sistema' || id === 'grafite' || id === 'claro';
 
 // Fontes embutidas no app (funcionam offline). A "fonte do sistema" saiu: no Android a WebView
 // não enxerga a fonte escolhida pelo usuário, então a opção não entregava o que prometia.
@@ -181,14 +183,14 @@ export function applyAppearance({ theme = 'sistema', font = 'manrope', size = 'm
   root.dataset.scheme = t.scheme;
   root.dataset.font = font;
   document.querySelector('meta[name=theme-color]')?.setAttribute('content', t.bg);
-  ls.set('lida.appearance', JSON.stringify({ theme, font, size }));
-  ls.set('lida.paint', JSON.stringify({ vars, scheme: t.scheme }));
+  ls.set(lsKey('appearance'), JSON.stringify({ theme, font, size }));
+  ls.set(lsKey('paint'), JSON.stringify({ vars, scheme: t.scheme }));
   return { id, scheme: t.scheme, bg: t.bg };
 }
 
 export function storedAppearance() {
   try {
-    return { theme: 'sistema', font: 'manrope', size: defaultSize(), ...JSON.parse(ls.get('lida.appearance') || '{}') };
+    return { theme: 'sistema', font: 'manrope', size: defaultSize(), ...JSON.parse(ls.get(lsKey('appearance')) || '{}') };
   } catch {
     return { theme: 'sistema', font: 'manrope', size: defaultSize() };
   }

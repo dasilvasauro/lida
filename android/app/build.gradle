@@ -30,6 +30,19 @@ android {
             }
         }
     }
+    flavorDimensions "edition"
+    productFlavors {
+        standard {
+            dimension "edition"
+            applicationId "io.github.dasilvasauro.lida"
+            manifestPlaceholders = [deepLinkScheme: "lida"]
+        }
+        essential {
+            dimension "edition"
+            applicationId "io.github.dasilvasauro.lida.essential"
+            manifestPlaceholders = [deepLinkScheme: "lida-essential"]
+        }
+    }
     buildTypes {
         release {
             if (System.getenv("LIDA_KEYSTORE_PATH")) signingConfig signingConfigs.release

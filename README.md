@@ -48,7 +48,8 @@ Funciona no navegador (celular e computador) e como app Android, offline, com os
 | 7 | **Login com Google no APK** (seletor de contas do Android) | Pronta (precisa do passo 4 de "Sua parte") |
 | alfa 6 | **IPL** revisado com gráfico e explicação, **resumo do dia** e **do mês**, subtarefas visíveis e recolhíveis, editar segurando, seletor de horário próprio, água com copo e garrafa, qualquer emoji nos hábitos, avisos dispensáveis, mais lembretes (antecedência, atrasadas, hábitos, caixa de entrada, aviso com o app aberto), **cronômetro na notificação** (Live Update no Android 16) | Pronta |
 | alfa 7 | **Foco global** (tarefa em foco e cronômetros sincronizados entre aparelhos), **Painel** em telas largas (Hoje + Planejar + resumo), notificação do foco colorida, **relógio flutuante** e widget **Anéis** no Android, tamanho real da interface, constância da água, hábitos em dia de folga, reflexões em tela cheia | Pronta |
-| alfa 8 | **Lida para Linux** (Qt/PySide6): menu global do KDE, bandeja, CLI `lida`, widgets do Plasma (foco/Pomodoro e Anéis), script de instalação | **Esta versão** |
+| alfa 8 | **Lida para Linux** (Qt/PySide6): menu global do KDE, bandeja, CLI `lida`, widgets do Plasma (foco/Pomodoro e Anéis), script de instalação | Pronta |
+| alfa 9 | **Lida para Windows** (widget rápido na bandeja com atalho global personalizável, CLI, build `.exe` no Actions) e **Lida Essential** (versão sem gamificação, bases separadas, todos os temas e conjuntos de sons liberados, login e calendário Microsoft, APK e `.exe` separados) | **Esta versão** |
 
 ## Como o jogo funciona
 
@@ -261,9 +262,67 @@ para mudar o comando (`lida`), a frequência de leitura e, no Foco, a largura do
 | `~/.cache/lida/state.json` | estado do dia para os widgets |
 | `$XDG_RUNTIME_DIR/lida-desktop.sock` | por onde a CLI fala com o app |
 
-O app serve os arquivos em `http://localhost:47390` (só para o próprio computador). A porta é fixa porque os dados
+O app serve os arquivos em `http://localhost:47390` (ou `47391` no Essential, só para o próprio computador). A porta é fixa porque os dados
 do navegador embutido ficam guardados por endereço; para mudar, use a variável `LIDA_PORT` (os dados não vêm junto).
 Modo demo: `lida-desktop --demo`. Ferramentas de desenvolvedor: `lida-desktop --debug` (F12).
+
+## Lida para Windows
+
+O mesmo app desktop em **Qt/PySide6 + QtWebEngine** roda nativamente no Windows 10/11, trazendo:
+
+- **Widget rápido na bandeja** (port do widget KDE `Lida · Foco`): clique no ícone da bandeja ou pressione o **atalho de teclado global** (padrão `Ctrl+Alt+L` no Lida e `Ctrl+Alt+E` no Lida Essential) de qualquer janela para abrir o popup já focado no campo de adição rápida em linguagem natural (`pagar luz amanhã 10h p1 #casa @contas`). Também mostra foco/Pomodoro, abas Hoje · Atrasadas · Entrada, hábitos do dia e água.
+- **Atalho global personalizável**: altere direto pelo botão no rodapé do widget, pelo menu da bandeja (*Atalho do widget rápido…*) ou em *Ajustes > Desktop*. Usa `RegisterHotKey` nativo do Windows.
+- **Pacotes `.exe` separados no GitHub Actions** (`Actions > Windows`):
+  - `Lida-Windows.zip` (`Lida.exe` + CLI `lida.exe`)
+  - `Lida-Essential-Windows.zip` (`LidaEssential.exe` + CLI `lida-essential.exe`)
+- **Instalação a partir do código-fonte (PowerShell):**
+
+```powershell
+.\desktop\install-windows.ps1                                   # Lida
+.\desktop\install-windows.ps1 -Edition essential -Autostart     # Lida Essential (abre na bandeja com o Windows)
+.\desktop\install-windows.ps1 -Edition essential -Uninstall     # remove (dados ficam; -Purge apaga tudo)
+```
+
+Onde ficam os dados no Windows:
+
+| Caminho | O quê |
+|---|---|
+| `%LOCALAPPDATA%\Lida` / `%LOCALAPPDATA%\LidaEssential` | app, cache e perfil do navegador embutido |
+| `%APPDATA%\Lida` / `%APPDATA%\LidaEssential` | `google-oauth.json` e `microsoft-oauth.json` |
+
+## Lida Essential
+
+Edição focada em produtividade pura, com a tag **Essential** ao lado do nome do app e suporte completo para **Web (`essential.html`)**, **Windows (`LidaEssential.exe`)**, **Android (`Lida-Essential-*.apk`)** e **Linux (`lida-desktop --essential`)**.
+
+- **O que sai:** gamificação, XP, níveis, títulos, marcos, Loja, moedas/ouro, vouchers, impulsos, power-ups, prêmio do dia, estilo de jogo (Modus Operandi), punições, limites de P0/P1, desafio do dia, tarefa bônus e desapego.
+- **O que fica:** tarefas, subtarefas, projetos, etiquetas, adição rápida em linguagem natural, sprints, tarefas com tempo, rotinas, **hábitos com sequências individuais**, água, foco/Pomodoro, esvaziar a mente, IPL, resumos diário/mensal, humor, visão e reflexões.
+- **Tudo liberado:** todos os 14 temas e os 5 conjuntos de sons (*Padrão*, *Suave*, *Cristal*, *Minimalista* e *Retrô*) vêm desbloqueados desde o primeiro uso.
+- **Bases 100% separadas:** mesmo usando o **mesmo e-mail** do Lida tradicional, o Essential usa banco IndexedDB próprio (`lida3-essential`), chaves `localStorage` próprias, pasta/porta desktop própria (`47391`), pacote Android próprio (`io.github.dasilvasauro.lida.essential`) e espaço cifrado separado na nuvem (`profiles/{uid}.essentialPersonal` → `spaces/{sid}` próprio).
+
+### Configurar login com conta Microsoft e Calendário Microsoft (uma vez)
+
+O Lida Essential já suporta login com **Google** e **Microsoft** (incluindo leitura do **Calendário Microsoft** em Hoje e Planejar via Microsoft Graph `Calendars.Read`). Para ativar o login Microsoft no seu projeto:
+
+1. **Registrar o app no Microsoft Entra ID (Azure Portal, gratuito):**
+   - Abra <https://portal.azure.com/> > **Microsoft Entra ID > Registros de aplicativo > Novo registro**.
+   - Nome: `Lida Essential`.
+   - Tipos de conta com suporte: **Contas em qualquer diretório organizacional e contas pessoais da Microsoft** (`common`).
+   - URI de redirecionamento (Web): `https://lida-81429.firebaseapp.com/__/auth/handler`.
+   - Após criar, em **Autenticação > Adicionar uma plataforma > Aplicativos móveis e de desktop**, adicione `http://localhost` (para o login no app Windows/Linux).
+   - Em **Permissões de API > Adicionar permissão > Microsoft Graph > Permissões delegadas**, adicione `User.Read` e `Calendars.Read`.
+   - Em **Certificados e segredos**, crie um **Novo segredo do cliente** (para o Firebase Console).
+   - Copie o **ID do aplicativo (cliente)** (`client_id`).
+2. **Ativar Microsoft no Firebase Console:**
+   - Abra o projeto **lida-81429** > **Authentication > Método de login > Adicionar novo provedor > Microsoft**.
+   - Ative, cole o **ID do aplicativo** e o **Segredo do aplicativo** criados acima e salve.
+3. **No app desktop (Windows / Linux):**
+   - Salve o arquivo `microsoft-oauth.json` em `%APPDATA%\LidaEssential\microsoft-oauth.json` (Windows) ou `~/.config/lida-essential/microsoft-oauth.json` (Linux) com:
+     ```json
+     { "client_id": "SEU_CLIENT_ID_DO_AZURE", "tenant": "common" }
+     ```
+4. **No APK Android separado (`Lida-Essential-*.apk`):**
+   - No Firebase Console > Configurações do projeto > Adicionar app Android com pacote `io.github.dasilvasauro.lida.essential` (usando o mesmo SHA-1/SHA-256 da sua chave).
+   - Baixe o `google-services.json` atualizado (ele traz os dois apps juntos) e atualize o segredo `GOOGLE_SERVICES_JSON` (ou salve separado em `GOOGLE_SERVICES_ESSENTIAL_JSON`).
 
 ## Lembretes
 

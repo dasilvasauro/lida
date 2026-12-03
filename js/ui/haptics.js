@@ -5,8 +5,9 @@
 //   vez (sem padrões) e só dentro de um gesto do usuário. Em iOS mais antigos, não há vibração.
 // Pode ser desligado em Ajustes (preferência do aparelho).
 import { isNative, call } from '../native.js';
+import { lsKey } from '../edition.js';
 
-const KEY = 'lida.haptics';
+const keyHaptics = () => lsKey('haptics');
 
 const PATTERNS = {
   tick: 5, // tecla, letra do seletor
@@ -22,14 +23,14 @@ const PATTERNS = {
 
 export const hapticsOn = () => {
   try {
-    return localStorage.getItem(KEY) !== '0';
+    return localStorage.getItem(keyHaptics()) !== '0';
   } catch {
     return true;
   }
 };
 export const setHaptics = (on) => {
   try {
-    localStorage.setItem(KEY, on ? '1' : '0');
+    localStorage.setItem(keyHaptics(), on ? '1' : '0');
   } catch {
     /* sem armazenamento */
   }

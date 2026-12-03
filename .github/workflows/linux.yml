@@ -21,20 +21,21 @@ jobs:
       - name: Conferir o Python
         run: |
           pip install pyflakes
-          python -m pyflakes desktop/lida_desktop
-          python -m compileall -q desktop/lida_desktop
+          python -m pyflakes desktop/lida_desktop desktop/entries
+          python -m compileall -q desktop/lida_desktop desktop/entries
           bash -n desktop/install.sh
           PYTHONPATH=desktop python -m lida_desktop.cli --help > /dev/null
           PYTHONPATH=desktop python -m lida_desktop.cli completions bash > /dev/null
-      - name: Conferir os widgets do Plasma (QML)
+      - name: Conferir os widgets do Plasma (QML) e testes desktop
         run: |
           pip install PySide6
           sudo apt-get update -qq && sudo apt-get install -y -qq libegl1 libxkbcommon0 libfontconfig1 > /dev/null
           QT_QPA_PLATFORM=offscreen python desktop/tests/check_plasmoids.py
+          QT_QPA_PLATFORM=offscreen python -m unittest desktop/tests/test_desktop.py -v
       - name: Montar o pacote
         run: |
           mkdir -p dist/lida
-          cp -r index.html manifest.webmanifest css js fonts icons sounds desktop dist/lida/
+          cp -r index.html essential.html manifest.webmanifest manifest-essential.webmanifest css js fonts icons sounds desktop dist/lida/
           tar -C dist -czf lida-linux.tar.gz lida
       - uses: actions/upload-artifact@v4
         with:

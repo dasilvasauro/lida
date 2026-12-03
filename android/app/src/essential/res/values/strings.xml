@@ -1,0 +1,9 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Lida Essential</string>
+    <string name="title_activity_main">Lida Essential</string>
+    <string name="package_name">io.github.dasilvasauro.lida.essential</string>
+    <string name="custom_url_scheme">io.github.dasilvasauro.lida.essential</string>
+    <string name="widget_name">Lida Essential · Hoje</string>
+    <string name="widget_rings_name">Lida Essential · Anéis</string>
+</resources>

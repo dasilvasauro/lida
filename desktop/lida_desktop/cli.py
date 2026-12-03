@@ -26,7 +26,7 @@ import sys
 import time
 from datetime import date, datetime
 
-from . import VERSION, paths
+from . import VERSION, ipc, paths
 
 # ---------------------------------------------------------------- cores e símbolos
 COLOR = sys.stdout.isatty() and os.environ.get("TERM") != "dumb" and not os.environ.get("NO_COLOR")
@@ -107,45 +107,46 @@ class AppError(Exception):
 
 
 def _send(req, timeout=25):
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-        s.settimeout(timeout)
-        s.connect(str(paths.SOCKET))
-        s.sendall((json.dumps(req) + "\n").encode())
-        buf = b""
-        while not buf.endswith(b"\n"):
-            chunk = s.recv(1 << 16)
-            if not chunk:
-                break
-            buf += chunk
-    return json.loads(buf or b"{}")
+    return ipc.send_ipc(req, timeout=timeout)
 
 
 def _launch():
-    exe = shutil.which("lida-desktop")
-    cmd = [exe, "--background"] if exe else [sys.executable, "-m", "lida_desktop.app", "--background"]
-    subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    names = ["lida-essential-desktop", "LidaEssential"] if paths.IS_ESSENTIAL else ["lida-desktop", "Lida"]
+    exe = next((shutil.which(n) for n in names if shutil.which(n)), None)
+    if exe:
+        cmd = [exe, "--background"]
+    else:
+        cmd = [sys.executable, "-m", "lida_desktop.app", "--background"]
+        if paths.IS_ESSENTIAL:
+            cmd.append("--essential")
+    kw = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+    if paths.IS_WINDOWS:
+        kw["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
+    else:
+        kw["start_new_session"] = True
+    subprocess.Popen(cmd, **kw)
 
 
 def call(cmd, args=None, timeout=25, launch=True):
     req = {"cmd": cmd, "args": args or {}, "timeout": timeout}
     try:
         out = _send(req, timeout + 5)
-    except (FileNotFoundError, ConnectionRefusedError):
+    except (FileNotFoundError, ConnectionRefusedError, OSError) as e:
+        if isinstance(e, socket.timeout):
+            raise AppError(f"O {paths.APP_NAME} não respondeu a tempo.")
         if not launch:
-            raise AppError("O Lida não está aberto.", code="not-running")
-        print(dim("Abrindo o Lida na bandeja…"), file=sys.stderr)
+            raise AppError(f"O {paths.APP_NAME} não está aberto.", code="not-running")
+        print(dim(f"Abrindo o {paths.APP_NAME} na bandeja…"), file=sys.stderr)
         _launch()
         for _ in range(60):
             time.sleep(0.5)
             try:
                 out = _send(req, timeout + 25)
                 break
-            except (FileNotFoundError, ConnectionRefusedError):
+            except (FileNotFoundError, ConnectionRefusedError, OSError):
                 continue
         else:
-            raise AppError("Não consegui abrir o Lida. Tente `lida-desktop` para ver o erro.")
-    except socket.timeout:
-        raise AppError("O Lida não respondeu a tempo.")
+            raise AppError(f"Não consegui abrir o {paths.APP_NAME}. Tente `lida-desktop` para ver o erro.")
     if not out.get("ok"):
         raise AppError(out.get("error") or "Erro desconhecido.", out.get("candidates"), out.get("code"))
     return out.get("data")
@@ -252,7 +253,10 @@ def header(st):
     d = date.today()
     g = st.get("glance") or {}
     t, h, w = g.get("tasks", {}), g.get("habits", {}), g.get("water", {})
-    print(bold(f"Hoje · {['segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado', 'domingo'][d.weekday()]}, {d.day} de {MONTHS[d.month - 1]}") + dim(f"   nível {st.get('money', {}).get('level', '?')} · IPL {st.get('ipl') if st.get('ipl') is not None else '–'}"))
+    essential = paths.IS_ESSENTIAL or st.get("edition") == "essential"
+    ipl = st.get("ipl") if st.get("ipl") is not None else "–"
+    suffix = f"   Essential · IPL {ipl}" if essential else f"   nível {(st.get('money') or {}).get('level', '?')} · IPL {ipl}"
+    print(bold(f"Hoje · {['segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado', 'domingo'][d.weekday()]}, {d.day} de {MONTHS[d.month - 1]}") + dim(suffix))
     tt = t.get("total") or 0
     print(f"  Tarefas {bar((t.get('done', 0) / tt) if tt else 0, 14, '34')} {t.get('done', 0)}/{tt}" + (red(f"  {t.get('overdue')} atrasada(s)") if t.get("overdue") else "") + (dim(f"  {st.get('inbox')} na entrada") if st.get("inbox") else ""))
     ht = h.get("total") or 0
@@ -301,7 +305,7 @@ def cmd_add(a):
 
 
 def _reward(r):
-    if not r:
+    if not r or paths.IS_ESSENTIAL:
         return ""
     bits = []
     if r.get("xp"):
@@ -415,7 +419,8 @@ def cmd_water(a):
         return print(json.dumps(r))
     if a.undo:
         return ok(f"Removido o último registro ({fmt_ml(r.get('removed') or 0)}). Total: {fmt_ml(r['total'])}")
-    ok(f"+{fmt_ml(r['added'])} · {fmt_ml(r['total'])} de {fmt_ml(r['goal'])}" + (yellow("  meta batida! +20 XP") if r.get("hit") else ""))
+    hit_msg = "  meta batida!" if paths.IS_ESSENTIAL else "  meta batida! +20 XP"
+    ok(f"+{fmt_ml(r['added'])} · {fmt_ml(r['total'])} de {fmt_ml(r['goal'])}" + (yellow(hit_msg) if r.get("hit") else ""))
 
 
 def cmd_ipl(a):
@@ -461,23 +466,38 @@ def cmd_open(a):
     call("show", {"route": a.route or ""})
 
 
+def cmd_widget(a):
+    call("widget", {"action": a.action})
+
+
 def cmd_quit(a):
     try:
         call("quit", launch=False)
-        ok("Lida fechado.")
+        ok(f"{paths.APP_NAME} fechado.")
     except AppError:
-        print(dim("O Lida já estava fechado."))
+        print(dim(f"O {paths.APP_NAME} já estava fechado."))
 
 
 # ---------------------------------------------------------------- tela de foco ao vivo
-def _raw_keys():
-    import termios
-    import tty
+def _read_key(timeout_s=0.25):
+    """Lê uma tecla sem bloquear (Windows via msvcrt, Unix via termios/select)."""
+    if paths.IS_WINDOWS:
+        import msvcrt
 
-    fd = sys.stdin.fileno()
-    old = termios.tcgetattr(fd)
-    tty.setcbreak(fd)
-    return fd, old
+        deadline = time.monotonic() + timeout_s
+        while time.monotonic() < deadline:
+            if msvcrt.kbhit():
+                ch = msvcrt.getwch()
+                if ch in ("\x00", "\xe0") and msvcrt.kbhit():
+                    code = msvcrt.getwch()
+                    return {"H": "\x1b[A", "P": "\x1b[B"}.get(code, "")
+                return ch
+            time.sleep(0.03)
+        return ""
+    r, _, _ = select.select([sys.stdin], [], [], timeout_s)
+    if not r:
+        return ""
+    return os.read(sys.stdin.fileno(), 8).decode(errors="ignore")
 
 
 def focus_screen():
@@ -486,9 +506,15 @@ def focus_screen():
     espaço: iniciar/pausar Pomodoro   c: concluir   s: parar foco   ↑/↓ ou j/k: subtarefas
     enter: marcar subtarefa   q: sair (o foco continua)
     """
-    import termios
+    fd = old = termios_mod = None
+    if not paths.IS_WINDOWS:
+        import termios
+        import tty
 
-    fd, old = _raw_keys()
+        termios_mod = termios
+        fd = sys.stdin.fileno()
+        old = termios.tcgetattr(fd)
+        tty.setcbreak(fd)
     sel = 0
     frames = "◐◓◑◒"
     tick = 0
@@ -511,7 +537,7 @@ def focus_screen():
             sel = min(sel, max(0, len(subs) - 1))
             cols = shutil.get_terminal_size((80, 24)).columns
             out = ["\033[H\033[J"]
-            out.append(red(" ● ") + dim("LIDA · FOCO") + dim("   " + datetime.now().strftime("%H:%M")))
+            out.append(red(" ● ") + dim(f"{paths.APP_NAME.upper()} · FOCO") + dim("   " + datetime.now().strftime("%H:%M")))
             out.append("")
             if st.get("error"):
                 out.append(red("  " + st["error"]))
@@ -539,10 +565,9 @@ def focus_screen():
                 sys.stdout.flush()
                 prev = frame
             tick += 1
-            r, _, _ = select.select([sys.stdin], [], [], 0.25)
-            if not r:
+            ch = _read_key(0.25)
+            if not ch:
                 continue
-            ch = os.read(fd, 8).decode(errors="ignore")
             try:
                 if ch in ("q", "\x03", "\x1b"):
                     break
@@ -565,7 +590,8 @@ def focus_screen():
             except AppError as e:
                 st = {"error": str(e)}
     finally:
-        termios.tcsetattr(fd, termios.TCSADRAIN, old)
+        if termios_mod and fd is not None and old is not None:
+            termios_mod.tcsetattr(fd, termios_mod.TCSADRAIN, old)
         sys.stdout.write("\033[?25h")
         sys.stdout.flush()
 
@@ -623,7 +649,7 @@ def interactive():
 
 
 # ---------------------------------------------------------------- completions
-COMMANDS = ["ls", "hoje", "add", "done", "undone", "rm", "edit", "sub", "foco", "pomo", "habitos", "habito", "agua", "ipl", "mente", "projetos", "buscar", "abrir", "status", "fechar", "completions", "interativo"]
+COMMANDS = ["ls", "hoje", "add", "done", "undone", "rm", "edit", "sub", "foco", "pomo", "habitos", "habito", "agua", "ipl", "mente", "projetos", "buscar", "abrir", "widget", "status", "fechar", "completions", "interativo"]
 
 
 def completion(shell):
@@ -678,6 +704,7 @@ def cmd_completions(a):
 # ---------------------------------------------------------------- argumentos
 def parser():
     p = argparse.ArgumentParser(prog="lida", description="Lida no terminal: tarefas, foco, Pomodoro, hábitos e água. Sem argumentos: resumo do dia e modo interativo.")
+    p.add_argument("--essential", action="store_true", help="conecta ao Lida Essential (base e porta separadas)")
     p.add_argument("--json", action="store_true", help="saída em JSON (para scripts e widgets)")
     p.add_argument("--no-color", action="store_true", help="sem cores")
     p.add_argument("--version", action="version", version=f"lida {VERSION}")
@@ -747,6 +774,8 @@ def parser():
     s.add_argument("q", nargs="+")
     s = add("abrir", cmd_open, "mostra a janela (numa seção)", ["open"])
     s.add_argument("route", nargs="?")
+    s = add("widget", cmd_widget, "abre ou alterna o widget rápido na bandeja")
+    s.add_argument("action", nargs="?", default="toggle", choices=["toggle", "show", "hide"])
     s = add("status", cmd_status, "resumo do dia (com --json: estado completo)")
     s.add_argument("--cached", action="store_true", help="lê o último estado salvo, sem falar com o app")
     add("fechar", cmd_quit, "fecha o app Lida", ["quit"])
@@ -760,6 +789,8 @@ def main(argv=None):
     global COLOR
     p = parser()
     a = p.parse_args(argv)
+    if getattr(a, "essential", False):
+        paths.configure_edition("essential")
     if a.no_color or getattr(a, "json", False):
         COLOR = False
     try:

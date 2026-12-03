@@ -13,9 +13,10 @@ import { isNative, plugin, hasPlugin } from '../native.js';
 import { hash32 } from '../lib/util.js';
 import { nowMs } from '../lib/clock.js';
 import { play } from './sound.js';
+import { lsKey, appName } from '../edition.js';
 
-const KEY = 'lida.notify';
-const STATE = 'lida.notify.scheduled';
+const keyNotify = () => lsKey('notify');
+const keyState = () => lsKey('notify.scheduled');
 const MAX_AHEAD_DAYS = 14;
 const MAX_PENDING = 60; // o Android limita alarmes por app; 60 cobre duas semanas folgado
 // Canal com o som de campainha de bicicleta (res/raw/sino_bicicleta.wav). O som de um canal do
@@ -74,7 +75,7 @@ export const REMIND_BEFORE = [
 
 export function notifyPrefs() {
   try {
-    return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) || '{}') };
+    return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(keyNotify()) || '{}') };
   } catch {
     return { ...DEFAULTS };
   }
@@ -82,7 +83,7 @@ export function notifyPrefs() {
 export function setNotifyPrefs(p) {
   const next = { ...notifyPrefs(), ...p };
   try {
-    localStorage.setItem(KEY, JSON.stringify(next));
+    localStorage.setItem(keyNotify(), JSON.stringify(next));
   } catch {
     /* sem armazenamento */
   }
@@ -91,14 +92,14 @@ export function setNotifyPrefs(p) {
 
 const readState = () => {
   try {
-    return JSON.parse(localStorage.getItem(STATE) || '{}');
+    return JSON.parse(localStorage.getItem(keyState()) || '{}');
   } catch {
     return {};
   }
 };
 const writeState = (s) => {
   try {
-    localStorage.setItem(STATE, JSON.stringify(s));
+    localStorage.setItem(keyState(), JSON.stringify(s));
   } catch {
     /* sem armazenamento */
   }
@@ -269,12 +270,12 @@ export async function scheduleOne(item) {
 
 // Notificação de teste, em 5 segundos (para conferir permissão, som e botões).
 export async function testNotification() {
-  await scheduleOne({ key: 'test', at: Date.now() + 5000, title: 'Lida está pronto', body: 'É assim que os lembretes chegam: com o sino e um botão para concluir.', long: 'É assim que os lembretes chegam: com o sino de bicicleta, um resumo e botões para agir sem abrir o app.', summary: 'Teste', route: '' });
+  await scheduleOne({ key: 'test', at: Date.now() + 5000, title: `${appName()} está pronto`, body: 'É assim que os lembretes chegam: com o sino e um botão para concluir.', long: 'É assim que os lembretes chegam: com o sino de bicicleta, um resumo e botões para agir sem abrir o app.', summary: 'Teste', route: '' });
 }
 
 // Aviso avulso de um cronômetro (Pomodoro, modo foco). at = null cancela.
 // Na web, só aparece se o Lida estiver em segundo plano (com ele à vista, o próprio app toca o sino).
-export async function timerAlert(key, at, title = 'Lida', body = '') {
+export async function timerAlert(key, at, title = appName(), body = '') {
   const id = notifyId(key);
   if (isNative()) {
     const ln = LN();

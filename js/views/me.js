@@ -12,6 +12,7 @@ import { IPL_PARTS, dayIPL, grade, gradeLine, monthIPL } from '../core/ipl.js';
 import { showDaySummary, showMonthSummary, partsBars } from './summary.js';
 import { haptic } from '../ui/haptics.js';
 import { avatar, levelCard } from './common.js';
+import { isEssential } from '../edition.js';
 
 export const MOODS = [
   { id: 'radiant', emoji: '😄', name: 'Radiante' },
@@ -52,14 +53,16 @@ export const meView = {
     const S = P();
     const d = today();
     const m = S.money;
-    const nt = nextTitle(m.level);
+    const essential = isEssential();
+    const nt = essential ? null : nextTitle(m.level);
     const name = displayName() || (app.demo ? 'Modo demo' : 'Você');
-    const sub = app.demo ? 'Dados de exemplo' : app.mode === 'cloud' ? app.user?.email || 'Conta Google' : 'Somente neste aparelho';
+    const providerLabel = app.provider === 'microsoft' ? 'Conta Microsoft' : 'Conta Google';
+    const sub = app.demo ? 'Dados de exemplo' : app.mode === 'cloud' ? app.user?.email || providerLabel : 'Somente neste aparelho';
     el.innerHTML = `
-      <section class="me-head"><div class="me-av">${avatar(64)}</div><div class="grow"><h2>${esc(name)}</h2><p>${esc(levelTitle(m.level))} · ${esc(sub)}</p></div></section>
-      ${levelCard(S)}
+      <section class="me-head"><div class="me-av">${avatar(64)}</div><div class="grow"><h2>${esc(name)}</h2><p>${essential ? esc(sub) : `${esc(levelTitle(m.level))} · ${esc(sub)}`}</p></div></section>
+      ${essential ? '' : levelCard(S)}
       ${nt ? `<p class="hint next-title">Próximo título: <b>${esc(nt[1])}</b> no nível ${nt[0]}</p>` : ''}
-      ${milestones(m.level)}
+      ${essential ? '' : milestones(m.level)}
       ${stats(S, d)}
       ${habitHeat(S, d)}
       ${iplSection(S, d)}
@@ -98,6 +101,8 @@ function stats(S, d) {
   }
   const focus = sum(S.ev.filter((e) => e.kind === 'focus' && days.includes(e.date)), (e) => e.focusSec || 0);
   const gold = sum(days, (x) => goldOn(S, x));
+  const activeDays = days.filter((x) => (doneBy.get(x) || 0) > 0 || habitsOnDay(S, x).done > 0).length;
+  const essential = isEssential();
   const lab = (x) => (n <= 7 ? WD_SHORT[weekday(x)] : `${Number(x.slice(8))}`);
   const fmtD = (x) => `${Number(x.slice(8))} ${MSHORT[Number(x.slice(5, 7)) - 1]}`;
   return `<section class="block"><div class="block-head"><h2>Seus números</h2>
@@ -105,12 +110,16 @@ function stats(S, d) {
     <div class="tiles">
       <div class="tile"><small>Tarefas concluídas</small><b>${fmtInt(sum(done))}</b></div>
       <div class="tile"><small>Hábitos em dia</small><b>${ht ? `${Math.round((hd / ht) * 100)}%` : '–'}</b></div>
-      <div class="tile"><small>XP ganho</small><b>${fmtInt(sum(xp))}</b></div>
+      ${essential ? `<div class="tile"><small>Dias ativos</small><b>${activeDays}/${n}</b></div>` : `<div class="tile"><small>XP ganho</small><b>${fmtInt(sum(xp))}</b></div>`}
       <div class="tile"><small>Foco</small><b>${focus >= 3600 ? `${(focus / 3600).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} h` : `${Math.round(focus / 60)} min`}</b></div>
     </div>
-    <div class="charts">
-      <figure class="card chart-card"><figcaption><b>XP por dia</b><span>${fmtInt(gold)} de ouro no período</span></figcaption>
-        ${columns(days.map((x, i) => ({ label: lab(x), value: xp[i], tip: `${fmtInt(xp[i])} XP|${fmtD(x)}` })), { every: n <= 7 ? 1 : 5, ariaLabel: `XP por dia nos últimos ${n} dias` })}</figure>
+    <div class="charts${essential ? ' single' : ''}">
+      ${
+        essential
+          ? ''
+          : `<figure class="card chart-card"><figcaption><b>XP por dia</b><span>${fmtInt(gold)} de ouro no período</span></figcaption>
+        ${columns(days.map((x, i) => ({ label: lab(x), value: xp[i], tip: `${fmtInt(xp[i])} XP|${fmtD(x)}` })), { every: n <= 7 ? 1 : 5, ariaLabel: `XP por dia nos últimos ${n} dias` })}</figure>`
+      }
       <figure class="card chart-card"><figcaption><b>Tarefas concluídas</b><span>média de ${(sum(done) / n).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} por dia</span></figcaption>
         ${columns(days.map((x, i) => ({ label: lab(x), value: done[i], tip: `${plural(done[i], 'tarefa', 'tarefas')}|${fmtD(x)}` })), { every: n <= 7 ? 1 : 5, ariaLabel: `Tarefas concluídas por dia nos últimos ${n} dias` })}</figure>
     </div></section>`;

@@ -14,6 +14,7 @@ import { celebrate } from './celebrate.js';
 import { focusTask, focusOn } from './focus.js';
 import { focusOf } from '../core/focus.js';
 import { REMIND_BEFORE, notifyPrefs } from '../core/notify.js';
+import { isEssential, lsKey } from '../edition.js';
 
 /* ---------- Linha ---------- */
 export function taskRow(t, { showDue = false, S = P(), i = 0 } = {}) {
@@ -21,9 +22,9 @@ export function taskRow(t, { showDue = false, S = P(), i = 0 } = {}) {
   const meta = [];
   const kind = t.kind || 'normal';
   if (!t.done && focusOf(S)?.taskId === t.id) meta.push(`<span class="badge focus">${icon('target')}Em foco</span>`);
-  if (kind === 'challenge') meta.push(`<span class="badge warm">${icon('bolt')}Desafio do dia</span>`);
-  if (kind === 'bonus') meta.push(`<span class="badge pos">${icon('gift')}Bônus</span>`);
-  if (t.powerups?.dice) meta.push(`<span class="badge acc">${icon('dice')}×2</span>`);
+  if (!isEssential() && kind === 'challenge') meta.push(`<span class="badge warm">${icon('bolt')}Desafio do dia</span>`);
+  if (!isEssential() && kind === 'bonus') meta.push(`<span class="badge pos">${icon('gift')}Bônus</span>`);
+  if (!isEssential() && t.powerups?.dice) meta.push(`<span class="badge acc">${icon('dice')}×2</span>`);
   if (t.due && (showDue || t.due < day) && kind !== 'challenge') meta.push(`<span class="${t.due < day && !t.done ? 'late' : t.due === day ? 'today' : ''}">${icon('plan')}${esc(relDay(t.due, day))}</span>`);
   if (t.time) meta.push(`<span>${icon('timer')}${esc(fmtTime(t.time))}</span>`);
   if (kind === 'timed' && t.duration) meta.push(`<span>${icon('timer')}${t.duration} min</span>`);
@@ -61,10 +62,10 @@ export function taskRow(t, { showDue = false, S = P(), i = 0 } = {}) {
 }
 
 /* ---------- Recolher subtarefas (lembrado neste aparelho) ---------- */
-const FK = 'lida.folded';
+const keyFolded = () => lsKey('folded');
 const foldedSet = () => {
   try {
-    return new Set(JSON.parse(localStorage.getItem(FK) || '[]'));
+    return new Set(JSON.parse(localStorage.getItem(keyFolded()) || '[]'));
   } catch {
     return new Set();
   }
@@ -75,7 +76,7 @@ export function setFolded(id, on) {
   if (on) f.add(id);
   else f.delete(id);
   try {
-    localStorage.setItem(FK, JSON.stringify([...f].slice(-300)));
+    localStorage.setItem(keyFolded(), JSON.stringify([...f].slice(-300)));
   } catch {
     /* sem armazenamento */
   }
@@ -493,7 +494,7 @@ function repeatFrom(v, due, prev) {
   return { type: v };
 }
 
-const KIND_ORDER = ['normal', 'timed', 'sprint', 'challenge', 'bonus'];
+const kindOrder = () => (isEssential() ? ['normal', 'timed', 'sprint'] : ['normal', 'timed', 'sprint', 'challenge', 'bonus']);
 
 export function editTask(id, defaults = {}) {
   const S = P();
@@ -501,9 +502,10 @@ export function editTask(id, defaults = {}) {
   if (id && !t) return;
   if (t.kind === 'routine' && id) return import('./habits.js').then((m) => m.editRoutine(t.routineId, { fromTask: id }));
   let kind = t.kind || 'normal';
+  if (isEssential() && !kindOrder().includes(kind)) kind = 'normal';
   let subs = (t.subtasks || []).map((s) => ({ ...s }));
   let selTags = [...(t.tags || [])];
-  const bonusN = S.money.items.bonusTask || 0;
+  const bonusN = isEssential() ? 0 : S.money.items.bonusTask || 0;
   const subHtml = () =>
     subs
       .map(
@@ -511,12 +513,12 @@ export function editTask(id, defaults = {}) {
         <button type="button" class="icon-btn" data-subdel="${i}" aria-label="Remover ${esc(s.title)}">${icon('x', 'sm')}</button></li>`,
       )
       .join('');
-  const powerups = id && !t.done && !t.failed ? ['respite', 'relief'].filter((k) => (S.money.items[k] || 0) > 0 && (k === 'respite' ? t.time : t.due)) : [];
+  const powerups = !isEssential() && id && !t.done && !t.failed ? ['respite', 'relief'].filter((k) => (S.money.items[k] || 0) > 0 && (k === 'respite' ? t.time : t.due)) : [];
   sheet({
     title: id ? 'Editar tarefa' : 'Nova tarefa',
     wide: true,
     body: `<form class="form task-form" data-f data-kind="${kind}">
-      <div class="kinds" role="radiogroup" aria-label="Tipo de tarefa">${KIND_ORDER.map((k) => {
+      <div class="kinds" role="radiogroup" aria-label="Tipo de tarefa">${kindOrder().map((k) => {
         const K = TASK_KINDS[k];
         const extra = k === 'bonus' && kind !== 'bonus' ? `<small>${bonusN}</small>` : '';
         return `<button type="button" role="radio" class="kind${k === kind ? ' on' : ''}" data-k="${k}" aria-checked="${k === kind}">${icon(K.icon)}<span>${K.label}</span>${extra}</button>`;
@@ -549,7 +551,7 @@ export function editTask(id, defaults = {}) {
           ? `<div class="field"><span>Power-ups</span><div class="chips">${powerups.map((k) => `<button type="button" class="chip" data-power="${k}">${icon(ITEMS[k].icon)}${ITEMS[k].name} · ${k === 'respite' ? '+3 h' : '+1 dia'}<small>${S.money.items[k]}</small></button>`).join('')}</div></div>`
           : ''
       }
-      ${t.failed ? `<p class="form-meta neg">Esta tarefa venceu. Ainda dá para concluir, mas sem recompensa.</p>` : ''}
+      ${t.failed && !isEssential() ? `<p class="form-meta neg">Esta tarefa venceu. Ainda dá para concluir, mas sem recompensa.</p>` : ''}
       <p class="form-meta" data-repeatnote>${t.recurrence ? esc(recurrenceLabel(t.recurrence)) + '. Ao concluir, a próxima ocorrência é criada sozinha.' : ''}</p>
       <div class="sheet-actions">
         ${id ? `<button type="button" class="btn ghost danger-text" data-del>${icon('trash')}Excluir</button>` : '<span></span>'}

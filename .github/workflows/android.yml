@@ -1,7 +1,7 @@
-# Gera o APK do Lida a cada push nas branches principais (e manualmente, em Actions > Android > Run workflow).
-# O APK fica em Actions > (execução) > Artifacts. Em tags "v*" (ex.: v3.0.0), vira também um Release.
-# Assinatura: com os segredos LIDA_KEYSTORE_* configurados, sai um APK de release assinado sempre com a
-# mesma chave (atualiza por cima da versão instalada). Sem eles, sai um APK de depuração.
+# Gera os APKs separados do Lida e do Lida Essential a cada push nas branches principais
+# (e manualmente, em Actions > Android > Run workflow).
+# Os dois APKs têm applicationId diferente (io.github.dasilvasauro.lida e
+# io.github.dasilvasauro.lida.essential) e podem ser instalados lado a lado no mesmo celular.
 name: Android
 
 on:
@@ -21,6 +21,22 @@ jobs:
   apk:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - edition: standard
+            flavor: standard
+            flavor_cap: Standard
+            pkg: io.github.dasilvasauro.lida
+            prefix: Lida
+            sync_cmd: npm run android:sync
+          - edition: essential
+            flavor: essential
+            flavor_cap: Essential
+            pkg: io.github.dasilvasauro.lida.essential
+            prefix: Lida-Essential
+            sync_cmd: npm run android:sync:essential
     env:
       LIDA_VERSION_CODE: ${{ github.run_number }}
       LIDA_VERSION_NAME: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('3.0.0-dev.{0}', github.run_number) }}
@@ -44,23 +60,36 @@ jobs:
       - name: Testes
         run: npm test
 
-      # Login com Google no APK: precisa do google-services.json do Firebase (segredo GOOGLE_SERVICES_JSON).
-      # Sem ele, o plugin de login sai do APK (senão o app fecharia ao abrir) e o login fica só na web.
-      - name: Firebase (login com Google)
+      # Login com Google/Microsoft no APK: precisa do google-services.json com o pacote da edição.
+      # Para o Essential, usa GOOGLE_SERVICES_ESSENTIAL_JSON ou o próprio GOOGLE_SERVICES_JSON se já incluir
+      # io.github.dasilvasauro.lida.essential.
+      - name: Firebase (login na nuvem)
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          GOOGLE_SERVICES_ESSENTIAL_JSON: ${{ secrets.GOOGLE_SERVICES_ESSENTIAL_JSON }}
+          TARGET_PKG: ${{ matrix.pkg }}
+          EDITION: ${{ matrix.edition }}
         run: |
-          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
-            printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
-            node -e "const j=require('./android/app/google-services.json'); const c=j.client.find(x=>x.client_info.android_client_info.package_name==='io.github.dasilvasauro.lida'); if(!c){console.error('google-services.json sem o app io.github.dasilvasauro.lida'); process.exit(1)} if(!(c.oauth_client||[]).some(o=>o.client_type===3)){console.error('google-services.json sem o cliente web (tipo 3): ative o login com Google no Firebase e baixe o arquivo de novo'); process.exit(1)} if(!(c.oauth_client||[]).some(o=>o.client_type===1)) console.log('::warning::Nenhuma impressão digital SHA-1 cadastrada no app Android do Firebase: o login com Google vai falhar.')"
-            echo "google-services.json configurado."
+          GS_CONTENT="$GOOGLE_SERVICES_JSON"
+          if [ "$EDITION" = "essential" ] && [ -n "$GOOGLE_SERVICES_ESSENTIAL_JSON" ]; then
+            GS_CONTENT="$GOOGLE_SERVICES_ESSENTIAL_JSON"
+          fi
+          if [ -n "$GS_CONTENT" ]; then
+            printf '%s' "$GS_CONTENT" > android/app/google-services.json
+            if node -e "const j=require('./android/app/google-services.json'); const c=(j.client||[]).find(x=>x.client_info?.android_client_info?.package_name===process.env.TARGET_PKG); process.exit(c ? 0 : 1)"; then
+              echo "google-services.json configurado para $TARGET_PKG."
+            else
+              echo "::warning::google-services.json não inclui $TARGET_PKG: o APK $EDITION sai sem login nativo do Firebase até cadastrar esse pacote no Firebase Console."
+              rm -f android/app/google-services.json
+              npm uninstall --no-save @capacitor-firebase/authentication
+            fi
           else
-            echo "::warning::Segredo GOOGLE_SERVICES_JSON ausente: o APK sai sem login com Google (veja o README)."
+            echo "::warning::Segredo GOOGLE_SERVICES_JSON ausente: o APK sai sem login nativo (veja o README)."
             npm uninstall --no-save @capacitor-firebase/authentication
           fi
 
-      - name: Copiar o app para o projeto Android
-        run: npm run android:sync
+      - name: Copiar o app para o projeto Android (${{ matrix.prefix }})
+        run: ${{ matrix.sync_cmd }}
 
       - name: Chave de assinatura
         id: keystore
@@ -76,7 +105,7 @@ jobs:
             echo "signed=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Compilar
+      - name: Compilar (${{ matrix.prefix }})
         working-directory: android
         env:
           LIDA_KEYSTORE_PASSWORD: ${{ secrets.LIDA_KEYSTORE_PASSWORD }}
@@ -85,22 +114,22 @@ jobs:
         run: |
           chmod +x gradlew
           if [ "${{ steps.keystore.outputs.signed }}" = "true" ]; then
-            ./gradlew --no-daemon assembleRelease
-            cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/Lida-$LIDA_VERSION_NAME.apk"
+            ./gradlew --no-daemon assemble${{ matrix.flavor_cap }}Release
+            cp app/build/outputs/apk/${{ matrix.flavor }}/release/app-${{ matrix.flavor }}-release.apk "$RUNNER_TEMP/${{ matrix.prefix }}-$LIDA_VERSION_NAME.apk"
           else
-            ./gradlew --no-daemon assembleDebug
-            cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/Lida-$LIDA_VERSION_NAME-debug.apk"
+            ./gradlew --no-daemon assemble${{ matrix.flavor_cap }}Debug
+            cp app/build/outputs/apk/${{ matrix.flavor }}/debug/app-${{ matrix.flavor }}-debug.apk "$RUNNER_TEMP/${{ matrix.prefix }}-$LIDA_VERSION_NAME-debug.apk"
           fi
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Lida-${{ env.LIDA_VERSION_NAME }}
-          path: ${{ runner.temp }}/Lida-*.apk
+          name: ${{ matrix.prefix }}-${{ env.LIDA_VERSION_NAME }}
+          path: ${{ runner.temp }}/${{ matrix.prefix }}-*.apk
           if-no-files-found: error
 
       - name: Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: ${{ runner.temp }}/Lida-*.apk
+          files: ${{ runner.temp }}/${{ matrix.prefix }}-*.apk
           generate_release_notes: true

@@ -8,6 +8,7 @@ import { personal, P } from '../state.js';
 import { levelOf, xpForLevel } from './model.js';
 import { today, nowMs } from '../lib/clock.js';
 import { uid } from '../lib/util.js';
+import { isEssential } from '../edition.js';
 
 /* ---------- Estilos de jogo ---------- */
 export const MODUS = {
@@ -77,6 +78,10 @@ const ev = (data, id = `ev_${uid(12)}`) => ({ type: 'ev', id, data: { date: toda
 
 // Grava eventos e concede os presentes dos níveis alcançados. Devolve { levelUp, gifts }.
 export async function commit(items) {
+  if (isEssential()) {
+    await personal.saveMany(items);
+    return { levelUp: 0 };
+  }
   const before = money().level;
   await personal.saveMany(items);
   const after = money().level;

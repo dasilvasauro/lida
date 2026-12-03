@@ -20,7 +20,8 @@
     "FirebaseAuthentication": {
       "skipNativeAuth": true,
       "providers": [
-        "google.com"
+        "google.com",
+        "microsoft.com"
       ]
     },
     "Keyboard": {

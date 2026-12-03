@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const walk = (d) => readdirSync(d).flatMap((f) => (statSync(join(d, f)).isDirectory() ? walk(join(d, f)) : [join(d, f)]));
-const files = walk(join(ROOT, 'js')).filter((f) => f.endsWith('.js') && !f.includes('/vendor/'));
+const files = walk(join(ROOT, 'js')).filter((f) => f.endsWith('.js') && !f.replace(/\\/g, '/').includes('/vendor/'));
 
 function exportsOf(src) {
   const names = new Set();
@@ -36,9 +36,9 @@ test('todo nome importado existe no módulo de origem', () => {
 
 test('o service worker guarda todos os arquivos do app', () => {
   const sw = readFileSync(join(ROOT, 'sw.js'), 'utf8');
-  const shell = new Set([...sw.matchAll(/^\s*'([^']+)',$/gm)].map((m) => m[1]));
-  const need = ['js', 'css', 'fonts', 'icons', 'sounds'].flatMap((d) => walk(join(ROOT, d))).map((f) => relative(ROOT, f));
+  const shell = new Set([...sw.matchAll(/^\s*'([^']+)',\r?$/gm)].map((m) => m[1]));
+  const need = ['js', 'css', 'fonts', 'icons', 'sounds'].flatMap((d) => walk(join(ROOT, d))).map((f) => relative(ROOT, f).replace(/\\/g, '/'));
   const missing = need.filter((f) => !shell.has(f));
-  const extra = [...shell].filter((f) => f !== './' && !need.includes(f) && !['index.html', 'manifest.webmanifest'].includes(f));
+  const extra = [...shell].filter((f) => f !== './' && !need.includes(f) && !['index.html', 'essential.html', 'manifest.webmanifest', 'manifest-essential.webmanifest'].includes(f));
   assert.deepEqual({ missing, extra }, { missing: [], extra: [] });
 });

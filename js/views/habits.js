@@ -10,6 +10,7 @@ import { popover } from '../ui/pickers.js';
 import { play } from '../core/sound.js';
 import { haptic } from '../ui/haptics.js';
 import { celebrate } from './celebrate.js';
+import { isEssential } from '../edition.js';
 
 const EMOJI = ['📚', '🏃', '🧘', '💪', '🥗', '😴', '💊', '✍️', '🎸', '🧹', '🌱', '🙏', '🚶', '🦷', '☀️', '🎯'];
 const SUGGEST = [
@@ -40,6 +41,7 @@ export const habitsView = {
     const best = Math.max(0, ...list.map((h) => H.streak(S, h, d)));
     const wg = H.waterGoal(S);
     const wt = H.waterToday(S, d);
+    const essential = isEssential();
     el.innerHTML = `
       <section class="hab-hero" style="--i:0">
         <div class="hero-ring">${ring(todays.length ? doneN / todays.length : 0, { size: 76, stroke: 7, label: `${doneN} de ${todays.length} hábitos hoje` })}${todays.length ? `<span aria-hidden="true"><b>${doneN}<small>/${todays.length}</small></b></span>` : ''}</div>
@@ -56,20 +58,24 @@ export const habitsView = {
             : `${empty({ ic: 'habit', title: 'Comece com um hábito pequeno', text: 'O segredo é ser fácil o bastante para fazer até num dia ruim. Algumas ideias:' })}
                <div class="chips center">${SUGGEST.map((s, i) => `<button type="button" class="chip" data-suggest="${i}">${s.icon} ${esc(s.title)}</button>`).join('')}</div>`
         }
-        ${S.money.items.dayOff > 0 && todays.length && doneN < todays.length ? `<button type="button" class="btn ghost small dayoff" data-dayoff>${icon('coffee')}Usar Folga dos hábitos hoje (${S.money.items.dayOff})</button>` : ''}
+        ${!essential && S.money.items.dayOff > 0 && todays.length && doneN < todays.length ? `<button type="button" class="btn ghost small dayoff" data-dayoff>${icon('coffee')}Usar Folga dos hábitos hoje (${S.money.items.dayOff})</button>` : ''}
       </section>
 
       <section class="block" style="--i:3"><div class="block-head"><h2>Rotinas<span class="count">${S.routine.length || ''}</span></h2>${S.routine.length < H.MAX_ROUTINES ? `<button type="button" class="btn small" data-routine>${icon('plus')}Nova rotina</button>` : ''}</div>
         ${
           S.routine.length
             ? `<ul class="routines">${S.routine.map(routineRow).join('')}</ul>`
-            : `<p class="hint pad">Uma rotina é uma lista curta (ex.: "Manhã": água, alongar, planejar o dia) que aparece em Hoje nos dias escolhidos. Rende mais XP quanto mais itens tiver.</p>`
+            : `<p class="hint pad">Uma rotina é uma lista curta (ex.: "Manhã": água, alongar, planejar o dia) que aparece em Hoje nos dias escolhidos.${essential ? '' : ' Rende mais XP quanto mais itens tiver.'}</p>`
         }
       </section>
 
-      <section class="block" style="--i:4"><div class="block-head"><h2>Desapego<span class="count">${S.quit.length ? `${S.quit.length}/${H.quitSlots(S)}` : ''}</span></h2>${S.quit.length < H.quitSlots(S) ? `<button type="button" class="btn small" data-quit>${icon('plus')}Largar um hábito</button>` : ''}</div>
+      ${
+        essential
+          ? ''
+          : `<section class="block" style="--i:4"><div class="block-head"><h2>Desapego<span class="count">${S.quit.length ? `${S.quit.length}/${H.quitSlots(S)}` : ''}</span></h2>${S.quit.length < H.quitSlots(S) ? `<button type="button" class="btn small" data-quit>${icon('plus')}Largar um hábito</button>` : ''}</div>
         ${S.quit.length ? `<div class="quits">${S.quit.map((q) => quitCard(q, d)).join('')}</div>` : `<p class="hint pad">Para o que você quer deixar de fazer. Cada dia sem recair rende um check-in, e as recompensas crescem ao longo da semana.</p>`}
-      </section>`;
+      </section>`
+      }`;
     bind(el);
   },
 };
@@ -93,7 +99,7 @@ function waterCard(total, goal, S) {
     <div class="water-top">${streak ? `<span class="streak${streak >= 3 ? ' hot' : ''}" title="Dias seguidos batendo a meta">${icon('flame')}${streak}</span>` : ''}<button type="button" class="icon-btn" data-water-set aria-label="Ajustar meta de água">${icon('settings')}</button></div>
     <div class="grow">
       <div class="water-n"><b>${L(total)}</b><span>de ${L(goal)}</span></div>
-      <small>${f >= 1 ? 'Meta de hoje batida. Ótimo!' : `Faltam ${L(left)} · ao bater a meta, +20 XP`}</small>
+      <small>${f >= 1 ? 'Meta de hoje batida. Ótimo!' : `Faltam ${L(left)}${isEssential() ? '' : ' · ao bater a meta, +20 XP'}`}</small>
       <div class="water-btns">
         <button type="button" class="btn small water-btn" data-water="${glass}" aria-label="Copo, ${glass} ml">${GLASS}<span>Copo<small>${L(glass)}</small></span></button>
         <button type="button" class="btn small water-btn" data-water="${bottle}" aria-label="Garrafa, ${bottle} ml">${BOTTLE}<span>Garrafa<small>${L(bottle)}</small></span></button>
@@ -320,7 +326,7 @@ function habitMenu(anchor, h) {
       body.innerHTML = `<div class="menu">
         <button type="button" class="pick-opt" data-a="edit"><span class="row">${icon('edit')}Editar</span></button>
         ${(log?.count || 0) > 0 && !H.isDone(S, h, d) ? `<button type="button" class="pick-opt" data-a="minus"><span class="row">${icon('minus')}Tirar um</span></button>` : ''}
-        ${H.isScheduled(h, d) && !H.isDone(S, h, d) ? `<button type="button" class="pick-opt" data-a="freeze"${freeze ? '' : ' disabled'}><span class="row">${icon('snow')}Proteger com Congelamento</span><small>${freeze ? `${freeze} no inventário` : 'Na Loja'}</small></button>` : ''}
+        ${!isEssential() && H.isScheduled(h, d) && !H.isDone(S, h, d) ? `<button type="button" class="pick-opt" data-a="freeze"${freeze ? '' : ' disabled'}><span class="row">${icon('snow')}Proteger com Congelamento</span><small>${freeze ? `${freeze} no inventário` : 'Na Loja'}</small></button>` : ''}
         <button type="button" class="pick-opt danger-text" data-a="del"><span class="row">${icon('trash')}Excluir hábito</span></button>
       </div>`;
       body.querySelectorAll('[data-a]').forEach(
@@ -368,7 +374,7 @@ export function editHabit(h, preset = {}) {
         <div class="emojis">${['', ...EMOJI].map((e) => `<button type="button" class="emoji-opt${(v.icon || '') === e ? ' on' : ''}" data-emoji="${e}" aria-label="${e || 'Sem ícone'}">${e || 'Aa'}</button>`).join('')}</div></div>
       <div class="field"><span>Cor</span>${colorPicker('color', v.color || COLORS[0])}</div>
       <label class="field"><span>Por que este hábito? (opcional)</span><textarea name="notes" rows="2" placeholder="Um lembrete para os dias difíceis">${esc(v.notes || '')}</textarea></label>
-      <p class="form-meta">Bater a meta do dia rende progresso de voucher: a cada 3, um voucher.</p>
+      ${isEssential() ? '' : '<p class="form-meta">Bater a meta do dia rende progresso de voucher: a cada 3, um voucher.</p>'}
       <div class="sheet-actions"><span></span><button class="btn primary">${h ? 'Salvar' : 'Criar hábito'}</button></div>
     </form>`,
     onMount(el, close) {
@@ -422,7 +428,7 @@ export function editRoutine(id, { fromTask } = {}) {
         <div class="sub-add"><input data-new placeholder="Adicionar item" autocomplete="off" aria-label="Novo item"><button type="button" class="btn small" data-add>${icon('plus')}Adicionar</button></div></div>
       <div class="field"><span>Dias</span>${wdPicker('days', r?.weekdays)}</div>
       <div class="field"><span>Cor</span>${colorPicker('color', r?.color || COLORS[1])}</div>
-      <p class="form-meta">A rotina aparece em Hoje nos dias escolhidos. Rende de 50 a 200 de XP e ouro, conforme o número de itens. Rotina não concluída não pune.</p>
+      <p class="form-meta">A rotina aparece em Hoje nos dias escolhidos.${isEssential() ? '' : ' Rende de 50 a 200 de XP e ouro, conforme o número de itens. Rotina não concluída não pune.'}</p>
       <div class="sheet-actions">${r ? `<button type="button" class="btn ghost danger-text" data-remove>${icon('trash')}Excluir</button>` : '<span></span>'}<button class="btn primary">${r ? 'Salvar' : 'Criar rotina'}</button></div>
     </form>`,
     onMount(el, close) {

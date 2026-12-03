@@ -1,23 +1,26 @@
-// Ajustes: conta, aparência, sons, vibração, lembretes e sobre.
+// Ajustes: conta, aparência, conjuntos de sons, vibração, lembretes, calendário Microsoft, atalho desktop e sobre.
 import { app, P, personal, displayName } from '../state.js';
 import { THEMES, THEME_ORDER, themeName, isFreeTheme, FONTS, FONT_ORDER, SIZES, applyAppearance, storedAppearance, swatch } from '../ui/theme.js';
-import { soundPrefs, setSoundPrefs, play } from '../core/sound.js';
+import { soundPrefs, setSoundPrefs, play, SOUND_PACKS, SOUND_PACK_ORDER } from '../core/sound.js';
 import { hapticsOn, setHaptics, hapticsSupported, haptic } from '../ui/haptics.js';
 import * as notify from '../core/notify.js';
 import { isNative } from '../native.js';
-import { googleAvailable } from '../core/cloud.js';
+import { googleAvailable, microsoftAvailable, reconnectMicrosoftCalendar } from '../core/cloud.js';
+import { calendarPrefs, setCalendarPrefs, calendarState, syncMicrosoftCalendar } from '../core/calendar.js';
+import { isDesktop, desktopShortcut, configureDesktopShortcut } from '../desktop.js';
 import { esc, fmtInt } from '../lib/util.js';
 import { icon, toast, confirmDialog, promptDialog } from '../ui/ui.js';
 import { avatar } from './common.js';
 import { MODUS, useItemEvent, THEME_PRICES } from '../core/game.js';
 import { WD_LETTER, WD_SHORT } from '../lib/util.js';
+import { isEssential, appName, lsKey } from '../edition.js';
 
 const toggle = (name, on, label) => `<span class="toggle"><input type="checkbox" data-${name}${on ? ' checked' : ''} aria-label="${esc(label)}"><i></i></span>`;
 // Para linhas que não são <label> (têm outro controle dentro): o próprio botão vira o rótulo.
 const toggleL = (name, on, label) => `<label class="toggle"><input type="checkbox" data-${name}${on ? ' checked' : ''} aria-label="${esc(label)}"><i></i></label>`;
 
 function themeOwned(id, S) {
-  if (isFreeTheme(id)) return true;
+  if (isEssential() || isFreeTheme(id)) return true;
   const u = THEMES[id]?.unlock || {};
   if (u.level && S.money.level >= u.level) return true;
   return (S.walletMeta.themes || []).includes(id);
@@ -34,20 +37,42 @@ export const settingsView = {
   sub: () => '',
   render(el) {
     const S = P();
+    const essential = isEssential();
     const ap = storedAppearance();
     const sp = soundPrefs();
     const np = notify.notifyPrefs();
+    const cp = calendarPrefs();
+    const cs = calendarState();
     const name = displayName() || (app.mode === 'cloud' ? 'Sua conta' : 'Você');
-    const sub = app.demo ? 'Modo demo: dados de exemplo, só neste navegador' : app.mode === 'cloud' ? app.user?.email || 'Conta Google' : 'Somente neste aparelho';
-    const requirePass = localStorage.getItem('lida.requirePass') === '1';
+    const providerLabel = app.provider === 'microsoft' ? 'Conta Microsoft' : 'Conta Google';
+    const sub = app.demo ? 'Modo demo: dados de exemplo, só neste navegador' : app.mode === 'cloud' ? app.user?.email || providerLabel : 'Somente neste aparelho';
+    const requirePass = localStorage.getItem(lsKey('requirePass')) === '1';
 
     el.innerHTML = `
       <section class="set-group"><h2>Conta</h2><div class="set-list">
         <div class="set-user">${avatar(52)}<div class="grow"><b>${esc(name)}</b><span>${esc(sub)}</span></div><button type="button" class="btn small" data-name>${icon('edit')}Nome</button></div>
-        ${!app.demo && app.mode === 'local' && googleAvailable() ? `<button type="button" class="set-row" data-connect>${icon('cloud')}<span class="grow">Conectar conta Google<small>Sincronize entre aparelhos. Os dados continuam cifrados com a sua senha.</small></span>${icon('right', 'sm')}</button>` : ''}
+        ${!app.demo && app.mode === 'local' && googleAvailable() ? `<button type="button" class="set-row" data-connect="google">${icon('cloud')}<span class="grow">Conectar conta Google<small>Sincronize entre aparelhos. Os dados continuam cifrados com a sua senha.</small></span>${icon('right', 'sm')}</button>` : ''}
+        ${!app.demo && app.mode === 'local' && microsoftAvailable() ? `<button type="button" class="set-row" data-connect="microsoft">${icon('cloud')}<span class="grow">Conectar conta Microsoft<small>Sincronize entre aparelhos e leia seu Calendário Microsoft.${essential ? ' Base separada do Lida tradicional.' : ''}</small></span>${icon('right', 'sm')}</button>` : ''}
         ${!app.demo ? `<label class="set-row">${icon('lock')}<span class="grow">Pedir senha ao abrir<small>Mais privacidade em aparelhos compartilhados</small></span>${toggle('reqpass', requirePass, 'Pedir senha ao abrir')}</label>
         <button type="button" class="set-row" data-pass>${icon('edit')}<span class="grow">Alterar senha</span>${icon('right', 'sm')}</button>` : ''}
       </div></section>
+
+      ${
+        essential && !app.demo && app.provider === 'microsoft'
+          ? `<section class="set-group"><h2>Calendário Microsoft</h2><div class="set-list">
+        <label class="set-row">${icon('plan')}<span class="grow">Mostrar eventos em Hoje e Planejar<small>${cs.error ? esc(cs.error) : cs.at ? `${cs.events?.length || 0} eventos carregados nos próximos 14 dias` : 'Exibe seus compromissos do Outlook/Microsoft 365'}</small></span>${toggle('mscal', cp.enabled, 'Calendário Microsoft')}</label>
+        ${cp.enabled ? `<button type="button" class="set-row" data-mscal-sync>${icon('refresh')}<span class="grow">${cs.needsAuth ? 'Reconectar Calendário Microsoft' : 'Atualizar agenda agora'}<small>Sincronização somente leitura via Microsoft Graph</small></span>${icon('right', 'sm')}</button>` : ''}
+      </div></section>`
+          : ''
+      }
+
+      ${
+        isDesktop()
+          ? `<section class="set-group"><h2>Desktop</h2><div class="set-list">
+        <button type="button" class="set-row" data-shortcut>${icon('keyboard')}<span class="grow">Atalho global do widget rápido<small>Abre o widget da bandeja para criar tarefas de qualquer lugar</small></span><span class="val kbd-pill">${esc(desktopShortcut() || 'Personalizar')}</span></button>
+      </div></section>`
+          : ''
+      }
 
       <section class="set-group"><h2>Tema</h2>
         <div class="themes">${THEME_ORDER.map((id) => {
@@ -67,22 +92,31 @@ export const settingsView = {
           <div class="seg small" role="radiogroup" aria-label="Tamanho do texto">${Object.entries(SIZES).map(([k, v]) => `<button type="button" role="radio" aria-checked="${ap.size === k}" class="${ap.size === k ? 'on' : ''}" data-size="${k}">${v.name}</button>`).join('')}</div></div>
       </section>
 
-      <section class="set-group"><h2>Jogo</h2><div class="set-list">
+      ${
+        essential
+          ? `<section class="set-group"><h2>Rotina</h2><div class="set-list">
+        <div class="set-row col"><span class="grow">Dias de folga<small>Dias de folga não são cobrados no IPL; o que você fizer neles conta a favor</small></span>
+          <div class="wdays small">${[1, 2, 3, 4, 5, 6, 0].map((d) => `<label><input type="checkbox" data-dayoff value="${d}"${(S.prefs.daysOff || []).includes(d) ? ' checked' : ''}><span title="${WD_SHORT[d]}">${WD_LETTER[d]}</span></label>`).join('')}</div></div>
+      </div></section>`
+          : `<section class="set-group"><h2>Jogo</h2><div class="set-list">
         <div class="set-row col"><span class="grow">Estilo de jogo (Modus Operandi)<small>${S.prefs.modus ? (S.money.items.changeModus > 0 ? 'Você tem um "Novo estilo de jogo": pode trocar uma vez.' : 'Para trocar, compre "Novo estilo de jogo" na Loja.') : 'Escolha uma vez. Trocar depois custa um item da Loja.'}</small></span>
           <div class="modus">${Object.entries(MODUS).map(([k, m]) => `<button type="button" class="modus-opt${S.prefs.modus === k ? ' on' : ''}" data-modus="${k}" aria-pressed="${S.prefs.modus === k}">${icon(m.icon)}<b>${m.name}</b><small>${m.desc}</small></button>`).join('')}</div></div>
         <label class="set-row">${icon('flag')}<span class="grow">Punições<small>Tarefa que vence tira XP e ouro (sem nunca baixar de nível)</small></span>${toggle('punish', S.prefs.punishments !== false, 'Punições')}</label>
         <div class="set-row col"><span class="grow">Dias de folga<small>Dias de folga não são cobrados no IPL; o que você fizer neles conta a favor</small></span>
           <div class="wdays small">${[1, 2, 3, 4, 5, 6, 0].map((d) => `<label><input type="checkbox" data-dayoff value="${d}"${(S.prefs.daysOff || []).includes(d) ? ' checked' : ''}><span title="${WD_SHORT[d]}">${WD_LETTER[d]}</span></label>`).join('')}</div></div>
-      </div></section>
+      </div></section>`
+      }
 
       <section class="set-group"><h2>Sons e vibração</h2><div class="set-list">
-        <label class="set-row">${icon(sp.on ? 'volume' : 'mute')}<span class="grow">Sons<small>Ao concluir tarefas, ganhar XP e subir de nível</small></span>${toggle('sound', sp.on, 'Sons')}</label>
+        <label class="set-row">${icon(sp.on ? 'volume' : 'mute')}<span class="grow">Sons<small>${essential ? 'Ao concluir tarefas, marcar hábitos e terminar ciclos de foco' : 'Ao concluir tarefas, ganhar XP e subir de nível'}</small></span>${toggle('sound', sp.on, 'Sons')}</label>
+        <div class="set-row col"${sp.on ? '' : ' hidden'}><span class="grow">Conjunto de sons<small>${esc(SOUND_PACKS[sp.pack]?.desc || '')}</small></span>
+          <div class="chips" role="radiogroup" aria-label="Conjunto de sons">${SOUND_PACK_ORDER.map((id) => `<button type="button" role="radio" aria-checked="${sp.pack === id}" class="chip${sp.pack === id ? ' on' : ''}" data-soundpack="${id}">${esc(SOUND_PACKS[id].name)}</button>`).join('')}</div></div>
         <div class="set-row"${sp.on ? '' : ' hidden'}><span class="grow">Volume<input type="range" min="0.1" max="1" step="0.05" value="${sp.volume}" data-volume aria-label="Volume dos sons"></span><button type="button" class="btn small" data-hear>Ouvir</button></div>
         ${hapticsSupported() || isNative() ? `<label class="set-row">${icon('phone')}<span class="grow">Vibração<small>Um toque leve ao marcar e concluir</small></span>${toggle('haptics', hapticsOn(), 'Vibração')}</label>` : ''}
       </div></section>
 
       <section class="set-group"><h2>Lembretes</h2><div class="set-list" data-notify>
-        <label class="set-row">${icon('bell')}<span class="grow">Lembretes<small>${isNative() ? 'Agendados no próprio celular: funcionam sem internet e com o app fechado' : 'No navegador, chegam enquanto o Lida estiver aberto (mesmo em outra aba)'}</small></span>${toggle('notify', np.on, 'Lembretes')}</label>
+        <label class="set-row">${icon('bell')}<span class="grow">Lembretes<small>${isNative() ? 'Agendados no próprio celular: funcionam sem internet e com o app fechado' : isDesktop() ? 'Chegam como notificações do sistema enquanto o app estiver na bandeja' : 'No navegador, chegam enquanto o Lida estiver aberto (mesmo em outra aba)'}</small></span>${toggle('notify', np.on, 'Lembretes')}</label>
         <div data-notify-more${np.on ? '' : ' hidden'}>
           <label class="set-row"><span class="grow">Tarefas com horário<small>Com botões Concluir e Lembrar em 1 h</small></span>${toggle('ntasks', np.tasks, 'Lembretes de tarefas')}</label>
           <div class="set-row sub"${np.tasks ? '' : ' hidden'}><span class="grow">Antecedência<small>Padrão; cada tarefa pode ter a sua</small></span><select data-nbefore aria-label="Antecedência dos lembretes">${notify.REMIND_BEFORE.map(([v, l]) => `<option value="${v}"${Number(np.before || 0) === v ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
@@ -92,8 +126,8 @@ export const settingsView = {
           <div class="set-row"><span class="grow">Resumo da manhã<small>O que tem para hoje, logo cedo</small></span><input type="time" value="${esc(np.morningAt)}" data-morningat aria-label="Horário do resumo da manhã"${np.morning ? '' : ' disabled'}>${toggleL('nmorning', np.morning, 'Resumo da manhã')}</div>
           <div class="set-row"><span class="grow">Fechamento do dia<small>Um aviso para revisar o dia e planejar o seguinte</small></span><input type="time" value="${esc(np.dailyAt)}" data-dailyat aria-label="Horário do fechamento do dia"${np.daily ? '' : ' disabled'}>${toggleL('ndaily', np.daily, 'Fechamento do dia')}</div>
           <label class="set-row"><span class="grow">Lembrar de beber água<small>A cada ${np.waterEvery} h, das ${esc(np.waterFrom)} às ${esc(np.waterTo)}, até bater a meta. Com botão "Bebi um copo"</small></span>${toggle('nwater', np.water, 'Lembretes de água')}</label>
-          <label class="set-row"><span class="grow">Avisar com o app aberto<small>Mostra o lembrete no topo da tela, com os mesmos botões, se você estiver usando o Lida na hora</small></span>${toggle('ninapp', np.inApp !== false, 'Avisos com o app aberto')}</label>
-          <div class="set-row"><span class="grow">Som<small>Campainha de bicicleta${isNative() ? '' : ' (na web, toca com o Lida aberto)'}</small></span><button type="button" class="btn small" data-bell>${icon('volume')}Ouvir</button></div>
+          <label class="set-row"><span class="grow">Avisar com o app aberto<small>Mostra o lembrete no topo da tela, com os mesmos botões, se você estiver usando o app na hora</small></span>${toggle('ninapp', np.inApp !== false, 'Avisos com o app aberto')}</label>
+          <div class="set-row"><span class="grow">Som<small>Campainha de bicicleta${isNative() ? '' : ' (toca com o app aberto)'}</small></span><button type="button" class="btn small" data-bell>${icon('volume')}Ouvir</button></div>
           <div class="set-row" data-perm hidden></div>
           <button type="button" class="set-row" data-test>${icon('bell')}<span class="grow">Enviar um lembrete de teste<small>Chega em 5 segundos</small></span></button>
         </div>
@@ -109,7 +143,7 @@ export const settingsView = {
       }
 
       <section class="set-group"><h2>Sobre</h2><div class="set-list">
-        <div class="set-row"><span class="grow">Lida<small>Versão ${esc(app.version)}${isNative() ? ' · Android' : ''}</small></span><span class="val">${fmtInt(personal.stats().live)} registros</span></div>
+        <div class="set-row"><span class="grow">${esc(appName())}<small>Versão ${esc(app.version)}${isNative() ? ' · Android' : isDesktop() ? ' · Desktop' : ''}</small></span><span class="val">${fmtInt(personal.stats().live)} registros</span></div>
         ${app.demo ? `<button type="button" class="set-row" data-demo>${icon('flask')}<span class="grow">Sair do modo demo<small>Volta para a tela inicial. Os dados de exemplo continuam guardados.</small></span></button>` : ''}
         ${!app.demo ? `<button type="button" class="set-row danger-text" data-exit>${icon(app.mode === 'cloud' ? 'logout' : 'lock')}<span class="grow">${app.mode === 'cloud' ? 'Sair da conta' : 'Bloquear agora'}</span></button>` : ''}
       </div></section>`;
@@ -151,18 +185,62 @@ function bind(el, S) {
     if (e.target.checked) play('complete');
     rerender();
   };
+  el.querySelectorAll('[data-soundpack]').forEach((b) => {
+    b.onclick = () => {
+      setSoundPrefs({ pack: b.dataset.soundpack });
+      play('complete');
+      haptic('tick');
+      rerender();
+    };
+  });
   el.querySelector('[data-volume]').onchange = (e) => {
     setSoundPrefs({ volume: Number(e.target.value) });
     play('complete');
   };
   el.querySelector('[data-hear]').onclick = () => {
     play('complete');
-    setTimeout(() => play('coin'), 450);
-    setTimeout(() => play('levelup'), 1000);
+    if (isEssential()) {
+      setTimeout(() => play('progress', { fraction: 0.7 }), 380);
+      setTimeout(() => play('bell'), 800);
+    } else {
+      setTimeout(() => play('coin'), 450);
+      setTimeout(() => play('levelup'), 1000);
+    }
   };
   el.querySelector('[data-haptics]')?.addEventListener('change', (e) => {
     setHaptics(e.target.checked);
     if (e.target.checked) haptic('done');
+  });
+
+  el.querySelector('[data-mscal]')?.addEventListener('change', async (e) => {
+    setCalendarPrefs({ enabled: e.target.checked });
+    if (e.target.checked) await syncMicrosoftCalendar({ force: true });
+    rerender();
+  });
+  el.querySelector('[data-mscal-sync]')?.addEventListener('click', async () => {
+    const cs = calendarState();
+    try {
+      if (cs.needsAuth) await reconnectMicrosoftCalendar();
+      const r = await syncMicrosoftCalendar({ force: true });
+      if (r.needsAuth) {
+        await reconnectMicrosoftCalendar();
+        await syncMicrosoftCalendar({ force: true });
+      }
+      toast('Agenda Microsoft atualizada.');
+    } catch (e) {
+      toast('Não foi possível atualizar o calendário: ' + (e?.message || e));
+    }
+    rerender();
+  });
+
+  el.querySelector('[data-shortcut]')?.addEventListener('click', async () => {
+    try {
+      const r = await configureDesktopShortcut();
+      if (r?.shortcut) toast(`Atalho do widget definido: ${r.shortcut}`);
+      rerender();
+    } catch (e) {
+      toast('Não foi possível alterar o atalho: ' + (e?.message || e));
+    }
   });
 
   el.querySelector('[data-notify]').addEventListener('change', async (e) => {
@@ -172,7 +250,7 @@ function bind(el, S) {
         const p = await notify.requestPermission();
         if (p !== 'granted') {
           t.checked = false;
-          return toast(p === 'unsupported' ? 'Este navegador não mostra notificações.' : 'Permissão negada. Libere as notificações do Lida nas configurações do aparelho.', { ms: 5000 });
+          return toast(p === 'unsupported' ? 'Este navegador não mostra notificações.' : 'Permissão negada. Libere as notificações nas configurações do aparelho.', { ms: 5000 });
         }
       }
       notify.setNotifyPrefs({ on: t.checked });
@@ -190,7 +268,6 @@ function bind(el, S) {
     else if (t.matches('[data-ninbox]')) notify.setNotifyPrefs({ inbox: t.checked });
     else if (t.matches('[data-inboxat]')) notify.setNotifyPrefs({ inboxAt: t.value || '10:00' });
     else if (t.matches('[data-ninapp]')) notify.setNotifyPrefs({ inApp: t.checked });
-
     else return;
     app.actions.reschedule();
     rerender();
@@ -202,7 +279,7 @@ function bind(el, S) {
     const ov = fs.querySelector('[data-noverlay]');
     const paintOv = (r) => {
       ov.checked = !!r?.on && !!r?.granted;
-      fs.querySelector('[data-ovnote]').textContent = r?.on && !r?.granted ? 'Falta liberar "Sobrepor a outros apps" para o Lida nas configurações do Android. Depois volte aqui.' : 'Ao minimizar o Lida com um cronômetro rodando, um relógio fica por cima dos outros apps. Arraste para mover; toque para voltar';
+      fs.querySelector('[data-ovnote]').textContent = r?.on && !r?.granted ? 'Falta liberar "Sobrepor a outros apps" nas configurações do Android. Depois volte aqui.' : 'Ao minimizar o app com um cronômetro rodando, um relógio fica por cima dos outros apps. Arraste para mover; toque para voltar';
     };
     notify.overlayStatus().then(paintOv);
     fs.addEventListener('change', async (e) => {
@@ -212,7 +289,7 @@ function bind(el, S) {
         app.actions.syncLive?.();
       } else if (t.matches('[data-noverlay]')) {
         const r = await notify.setOverlay(t.checked);
-        if (t.checked && r && !r.granted) toast('Libere "Sobrepor a outros apps" para o Lida e volte ao app.', { ms: 5000 });
+        if (t.checked && r && !r.granted) toast('Libere "Sobrepor a outros apps" e volte ao app.', { ms: 5000 });
         paintOv(r);
       }
     });
@@ -243,7 +320,7 @@ function bind(el, S) {
       toast(`Estilo: ${MODUS[k].name}. ${MODUS[k].desc}`, { ms: 4500 });
     }),
   );
-  el.querySelector('[data-punish]').onchange = (e) => savePrefs({ punishments: e.target.checked });
+  el.querySelector('[data-punish]')?.addEventListener('change', (e) => savePrefs({ punishments: e.target.checked }));
   el.querySelectorAll('[data-dayoff]').forEach((c) => (c.onchange = () => savePrefs({ daysOff: [...el.querySelectorAll('[data-dayoff]:checked')].map((x) => Number(x.value)) })));
 
   el.querySelector('[data-name]').onclick = async () => {
@@ -252,7 +329,7 @@ function bind(el, S) {
     const prefs = personal.get('prefs');
     await personal.save('prefs', { ...(prefs ? stripView(prefs) : {}), name: v || undefined }, 'prefs');
   };
-  el.querySelector('[data-connect]')?.addEventListener('click', () => app.actions.connectGoogle());
+  el.querySelectorAll('[data-connect]').forEach((b) => b.addEventListener('click', () => app.actions.connectGoogle(b.dataset.connect)));
   el.querySelector('[data-reqpass]')?.addEventListener('change', (e) => app.actions.setRequirePass(e.target.checked));
   el.querySelector('[data-pass]')?.addEventListener('click', () => app.actions.changePass());
   el.querySelector('[data-demo]')?.addEventListener('click', () => app.actions.toggleDemo());
@@ -272,11 +349,10 @@ async function permRow(el) {
   const exact = await notify.exactAlarm();
   if (p !== 'granted') {
     row.hidden = false;
-    row.innerHTML = `${icon('info')}<span class="grow">Notificações bloqueadas<small>Libere as notificações do Lida nas configurações do ${isNative() ? 'Android' : 'navegador'}.</small></span>`;
+    row.innerHTML = `${icon('info')}<span class="grow">Notificações bloqueadas<small>Libere as notificações nas configurações do ${isNative() ? 'Android' : 'navegador'}.</small></span>`;
   } else if (exact === 'denied') {
     row.hidden = false;
     row.innerHTML = `${icon('info')}<span class="grow">Horário aproximado<small>Sem a permissão "Alarmes e lembretes", o Android pode atrasar os lembretes em alguns minutos.</small></span><button type="button" class="btn small" data-exact>Permitir</button>`;
     row.querySelector('[data-exact]').onclick = () => notify.openExactAlarmSettings();
   }
 }
-

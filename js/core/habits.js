@@ -9,6 +9,7 @@ import { commit, useItemEvent, strip, xpFloorPenalty } from './game.js';
 import { routineBatch, routineTaskId } from './tasks.js';
 import { today, nowMs } from '../lib/clock.js';
 import { addDays, weekday, daysBetween, isoOfMs, sum, uid } from '../lib/util.js';
+import { isEssential } from '../edition.js';
 
 export const isScheduled = (h, day) => (h.days || HABIT_DAYS_ALL).includes(weekday(day));
 export const logOf = (S, h, day) => S.hlogMap.get(`${h.id}|${day}`) || null;
@@ -73,7 +74,7 @@ export async function setCount(h, count, day = today()) {
   const now = count >= goal;
   const batch = [{ type: 'hlog', id, data: { habitId: h.id, date: day, count: Math.max(0, count), ...(prev?.mod ? { mod: prev.mod } : {}) } }];
   const evId = `ev_hv_${h.id}_${day}`;
-  if (now && !was && !personal.get(evId)) batch.push({ type: 'ev', id: evId, data: { kind: 'habit', ref: h.id, date: day, voucherProgress: 1 } });
+  if (!isEssential() && now && !was && !personal.get(evId)) batch.push({ type: 'ev', id: evId, data: { kind: 'habit', ref: h.id, date: day, voucherProgress: 1 } });
   const res = await commit(batch);
   if (!now && was && personal.get(evId)) await personal.remove(evId);
   return { completed: now && !was, undone: was && !now, fraction: Math.min(1, count / goal), ...res };
@@ -158,7 +159,7 @@ export async function addWater(ml, day = today()) {
   const goal = waterGoal(S);
   const batch = [{ type: 'water', id: `wa_${uid(10)}`, data: { date: day, ml, at: nowMs() } }];
   const hit = before < goal && before + ml >= goal;
-  if (hit && !personal.get(`ev_water_${day}`)) batch.push({ type: 'ev', id: `ev_water_${day}`, data: { kind: 'water', date: day, xp: 20, gold: 10 } });
+  if (!isEssential() && hit && !personal.get(`ev_water_${day}`)) batch.push({ type: 'ev', id: `ev_water_${day}`, data: { kind: 'water', date: day, xp: 20, gold: 10 } });
   const res = await commit(batch);
   return { total: before + ml, goal, hit, ...res };
 }

@@ -1,14 +1,16 @@
 {
   "name": "lida",
-  "version": "3.0.0-alfa.8",
+  "version": "3.0.0-alfa.9",
   "private": true,
   "type": "module",
-  "description": "Tarefas e hábitos com recompensas. Web (PWA) e Android (Capacitor), sem etapa de build.",
+  "description": "Tarefas e hábitos (Lida e Lida Essential). Web (PWA), Android (Capacitor), Windows e Linux (PySide6).",
   "scripts": {
     "start": "npx --yes serve -l 5173 .",
     "test": "node --test tests/*.test.js",
     "www": "node scripts/build-www.mjs",
-    "android:sync": "node scripts/build-www.mjs && npx cap sync android"
+    "www:essential": "node scripts/build-www.mjs --essential",
+    "android:sync": "node scripts/build-www.mjs && npx cap sync android",
+    "android:sync:essential": "node scripts/build-www.mjs --essential && npx cap sync android"
   },
   "devDependencies": {
     "@capacitor-firebase/authentication": "8.6.0",

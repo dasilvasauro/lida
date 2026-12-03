@@ -1,17 +1,19 @@
 // Estado de sessão compartilhado entre as telas.
 import { createStore } from './core/store.js';
 import { buildPersonal, buildShared, SHARED_WATCH } from './core/model.js';
+import { lsKey } from './edition.js';
 
 export const personal = createStore({ name: 'pessoal' });
 export const shared = createStore({ name: 'compartilhado', watch: SHARED_WATCH });
 
 export const app = {
-  version: '3.0.0-alfa.8',
+  version: '3.0.0-alfa.9',
   demo: false, // modo demo: banco separado, sem nuvem, relógio ajustável
   mode: 'local', // 'local' | 'cloud'
+  provider: null, // 'google' | 'microsoft' | null
   me: 'local',
   device: '', // identificador deste aparelho (foco global: quem mudou por último)
-  user: null, // conta Google (nome, e-mail, foto)
+  user: null, // conta conectada (nome, e-mail, foto)
   idb: null,
   sid: null, // espaço pessoal
   wrap: null,
@@ -27,11 +29,11 @@ export const P = () => personal.snapshot(buildPersonal);
 export const SH = () => (shared.ready() ? shared.snapshot(buildShared) : null);
 
 // Preferências deste aparelho (não sincronizadas).
-const PK = 'lida.prefs';
+const pk = () => lsKey('prefs');
 const DEF = { showDone: true, sortToday: 'prioridade', confirmDelete: true };
 export function prefs() {
   try {
-    return { ...DEF, ...JSON.parse(localStorage.getItem(PK) || '{}') };
+    return { ...DEF, ...JSON.parse(localStorage.getItem(pk()) || '{}') };
   } catch {
     return { ...DEF };
   }
@@ -40,7 +42,7 @@ export function setPref(k, v) {
   const p = prefs();
   p[k] = v;
   try {
-    localStorage.setItem(PK, JSON.stringify(p));
+    localStorage.setItem(pk(), JSON.stringify(p));
   } catch {
     /* sem armazenamento */
   }

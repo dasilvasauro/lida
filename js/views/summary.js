@@ -8,18 +8,19 @@ import { esc, fmtInt, fmtSigned, plural, sum, addDays, fmtDayLong, fmtMonth, fmt
 import { sheet, icon } from '../ui/ui.js';
 import { line } from '../ui/chart.js';
 import { face, MOODS } from './me.js';
+import { isEssential, lsKey } from '../edition.js';
 
-const SEEN = 'lida.summarySeen';
+const keySeen = () => lsKey('summarySeen');
 const seen = () => {
   try {
-    return JSON.parse(localStorage.getItem(SEEN) || '{}');
+    return JSON.parse(localStorage.getItem(keySeen()) || '{}');
   } catch {
     return {};
   }
 };
 const markSeen = (k, v) => {
   try {
-    localStorage.setItem(SEEN, JSON.stringify({ ...seen(), [k]: v }));
+    localStorage.setItem(keySeen(), JSON.stringify({ ...seen(), [k]: v }));
   } catch {
     /* sem armazenamento */
   }
@@ -71,8 +72,8 @@ export function showDaySummary(day = addDays(today(), -1)) {
       <div class="tiles">
         ${tile('Tarefas concluídas', fmtInt(done.length), failed.length ? `${plural(failed.length, 'venceu', 'venceram')}` : '')}
         ${tile('Hábitos', hab.done + hab.missed ? `${hab.done}/${hab.done + hab.missed}` : '–', hab.done + hab.missed ? `${Math.round((hab.done / (hab.done + hab.missed)) * 100)}% em dia` : '')}
-        ${tile('XP', fmtSigned(xp + xpLost), xpLost ? `${fmtInt(xp)} ganhos, ${fmtInt(-xpLost)} perdidos` : '')}
-        ${tile('Ouro', fmtSigned(gold + goldLost), goldLost ? `${fmtInt(gold)} ganhos, ${fmtInt(-goldLost)} perdidos` : '')}
+        ${isEssential() ? '' : tile('XP', fmtSigned(xp + xpLost), xpLost ? `${fmtInt(xp)} ganhos, ${fmtInt(-xpLost)} perdidos` : '')}
+        ${isEssential() ? '' : tile('Ouro', fmtSigned(gold + goldLost), goldLost ? `${fmtInt(gold)} ganhos, ${fmtInt(-goldLost)} perdidos` : '')}
         ${tile('Água', ml ? fmtMl(ml) : '–', ml ? `meta ${fmtMl(S.prefs.waterGoal || 2000)}` : '')}
         ${tile('Foco', focusSec ? fmtFocus(focusSec) : '–')}
       </div>
@@ -115,8 +116,8 @@ export function showMonthSummary(ym) {
       <div class="tiles">
         ${tile('Tarefas concluídas', fmtInt(rec.tasksDone || 0), rec.failed ? plural(rec.failed, 'venceu', 'venceram') : '')}
         ${tile('Hábitos em dia', rec.habitsTotal ? `${Math.round(((rec.habitsDone || 0) / rec.habitsTotal) * 100)}%` : '–', rec.habitsTotal ? `${fmtInt(rec.habitsDone)} de ${fmtInt(rec.habitsTotal)}` : '')}
-        ${tile('XP ganho', fmtInt(rec.xp || 0), rec.xpLost ? `${fmtInt(-rec.xpLost)} perdidos` : '')}
-        ${tile('Ouro ganho', fmtInt(rec.gold || 0), rec.goldLost ? `${fmtInt(-rec.goldLost)} perdidos` : '')}
+        ${isEssential() ? '' : tile('XP ganho', fmtInt(rec.xp || 0), rec.xpLost ? `${fmtInt(-rec.xpLost)} perdidos` : '')}
+        ${isEssential() ? '' : tile('Ouro ganho', fmtInt(rec.gold || 0), rec.goldLost ? `${fmtInt(-rec.goldLost)} perdidos` : '')}
         ${tile('Foco', rec.focusSec ? fmtFocus(rec.focusSec) : '–')}
       </div>
       <div class="sheet-actions"><button type="button" class="btn primary" data-close-sum>Começar ${ymOf(today()) === addMonths(ym, 1) ? 'o novo mês' : ''}</button></div>

@@ -1,0 +1,102 @@
+# Lida e Lida Essential para Windows: confere o código Python, roda testes e gera dois pacotes
+# independentes (.zip com .exe):
+#   - Lida-Windows.zip           (Lida.exe + lida.exe)
+#   - Lida-Essential-Windows.zip (LidaEssential.exe + lida-essential.exe)
+# Em tags v*, anexa ambos à Release do GitHub.
+name: Windows
+
+on:
+  push:
+    paths: ['desktop/**', 'js/**', 'css/**', 'index.html', 'essential.html', 'manifest*.webmanifest', '.github/workflows/windows.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - edition: standard
+            app_exe: Lida
+            cli_exe: lida
+            zip_name: Lida-Windows.zip
+            artifact_name: lida-windows
+            app_entry: desktop/entries/lida_app.py
+            cli_entry: desktop/entries/lida_cli.py
+          - edition: essential
+            app_exe: LidaEssential
+            cli_exe: lida-essential
+            zip_name: Lida-Essential-Windows.zip
+            artifact_name: lida-essential-windows
+            app_entry: desktop/entries/lida_essential_app.py
+            cli_entry: desktop/entries/lida_essential_cli.py
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - name: Instalar dependências (PySide6, PyInstaller, pyflakes)
+        run: |
+          python -m pip install --upgrade pip
+          pip install PySide6 pyinstaller pyflakes
+
+      - name: Conferir código Python e testes desktop
+        shell: pwsh
+        run: |
+          python -m pyflakes desktop/lida_desktop desktop/entries
+          python -m compileall -q desktop/lida_desktop desktop/entries
+          $env:QT_QPA_PLATFORM = "offscreen"
+          python -m unittest desktop/tests/test_desktop.py -v
+
+      - name: Preparar arquivos web
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path build/web_stage | Out-Null
+          foreach ($it in @('index.html', 'essential.html', 'manifest.webmanifest', 'manifest-essential.webmanifest', 'css', 'js', 'fonts', 'icons', 'sounds')) {
+            Copy-Item $it -Destination build/web_stage -Recurse -Force
+          }
+
+      - name: Compilar executável principal (${{ matrix.app_exe }}.exe)
+        shell: pwsh
+        run: |
+          pyinstaller --noconfirm --clean --onedir --windowed `
+            --name "${{ matrix.app_exe }}" `
+            --icon "icons/favicon.ico" `
+            --paths "desktop" `
+            --add-data "build/web_stage;app" `
+            "${{ matrix.app_entry }}"
+
+      - name: Compilar CLI (${{ matrix.cli_exe }}.exe)
+        shell: pwsh
+        run: |
+          pyinstaller --noconfirm --clean --onefile --console `
+            --name "${{ matrix.cli_exe }}" `
+            --icon "icons/favicon.ico" `
+            --paths "desktop" `
+            "${{ matrix.cli_entry }}"
+
+      - name: Montar pacote ${{ matrix.zip_name }}
+        shell: pwsh
+        run: |
+          Copy-Item "dist/${{ matrix.cli_exe }}.exe" -Destination "dist/${{ matrix.app_exe }}/" -Force
+          Compress-Archive -Path "dist/${{ matrix.app_exe }}/*" -DestinationPath "${{ matrix.zip_name }}" -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: ${{ matrix.zip_name }}
+          if-no-files-found: error
+
+      - name: Release (tags v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ matrix.zip_name }}

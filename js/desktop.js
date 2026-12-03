@@ -17,13 +17,16 @@ import { parseQuick } from './core/parse.js';
 import { addFromText } from './views/tasks.js';
 import { focusOn, pomoStart, pomoPause, pomoReset, pomoSkip, pomoSet, pomoState } from './views/focus.js';
 import { storedAppearance, THEMES, THEME_ORDER, FONTS, FONT_ORDER, SIZES, themeName } from './ui/theme.js';
-import { soundPrefs, setSoundPrefs } from './core/sound.js';
+import { soundPrefs, setSoundPrefs, SOUND_PACKS, SOUND_PACK_ORDER } from './core/sound.js';
 import * as notify from './core/notify.js';
 import { today } from './lib/clock.js';
 import { addDays, norm, ymOf, debounce } from './lib/util.js';
+import { isEssential, getEdition } from './edition.js';
 
 const D = () => window.__LIDA_DESKTOP__ || null;
 export const isDesktop = () => !!D();
+export const desktopPlatform = () => D()?.platform || '';
+export const desktopShortcut = () => D()?.shortcut || '';
 
 async function post(path, body) {
   const r = await fetch(`/__desktop/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Lida-Token': D().token }, body: JSON.stringify(body ?? {}) });
@@ -37,6 +40,28 @@ export async function googleIdToken() {
   const r = await post('google', {});
   if (!r.idToken) throw new Error(r.error || 'O Google não devolveu a credencial.');
   return r.idToken;
+}
+
+// Login com Microsoft no desktop: abre o navegador do sistema e devolve { idToken, accessToken, expiresIn }.
+export async function microsoftTokens({ withCalendar = true } = {}) {
+  const r = await post('microsoft', { withCalendar });
+  if (r.error || (!r.idToken && !r.accessToken)) throw new Error(r.error || 'A Microsoft não devolveu a credencial.');
+  return r;
+}
+
+// Renova silenciosamente o accessToken do Microsoft Graph usando o refresh_token salvo no desktop.
+export async function microsoftRefreshToken() {
+  const r = await post('microsoft-refresh', {});
+  if (r.error || !r.accessToken) return null;
+  return r;
+}
+
+// Abre a janela nativa do app desktop para configurar o atalho global do widget rápido.
+export async function configureDesktopShortcut() {
+  if (!isDesktop()) return null;
+  const r = await post('shortcut', {});
+  if (r?.shortcut && window.__LIDA_DESKTOP__) window.__LIDA_DESKTOP__.shortcut = r.shortcut;
+  return r;
 }
 
 /* ---------- Conversões para a CLI e os widgets ---------- */
@@ -120,9 +145,10 @@ function stateNow() {
   const ipl = dayIPL(S, d, { live: true });
   return {
     v: 1,
+    edition: getEdition(),
     at: Date.now(),
     date: d,
-    user: app.user ? { name: app.user.displayName || '', email: app.user.email || '' } : null,
+    user: app.user ? { name: app.user.displayName || '', email: app.user.email || '', provider: app.provider || null } : null,
     mode: app.mode,
     glance: g,
     focus: focusSummary(S),
@@ -133,17 +159,19 @@ function stateNow() {
     habits: S.habit.filter((h) => !h.archived && H.isScheduled(h, d)).map((h) => habitOut(S, h, d)),
     water: { ml: g.water.ml, goal: g.water.goal, glass: H.waterGlass(S), bottle: H.waterBottle(S) },
     ipl: ipl.score,
-    money: { level: S.money.level, xp: S.money.xp, gold: S.money.gold },
+    money: isEssential() ? null : { level: S.money.level, xp: S.money.xp, gold: S.money.gold },
     ui: {
       theme: a.theme,
       font: a.font,
       size: a.size,
-      themes: THEME_ORDER.map((id) => ({ id, name: themeName(id), locked: !!THEMES[id]?.unlock && !(S.walletMeta.themes || []).includes(id) && !(THEMES[id].unlock.level && S.money.level >= THEMES[id].unlock.level) })),
+      themes: THEME_ORDER.map((id) => ({ id, name: themeName(id), locked: !isEssential() && !!THEMES[id]?.unlock && !(S.walletMeta.themes || []).includes(id) && !(THEMES[id].unlock.level && S.money.level >= THEMES[id].unlock.level) })),
       fonts: FONT_ORDER.map((id) => ({ id, name: FONTS[id].name })),
       sizes: Object.entries(SIZES).map(([id, s]) => ({ id, name: s.name })),
       sound: soundPrefs().on,
+      soundPack: soundPrefs().pack,
+      soundPacks: SOUND_PACK_ORDER.map((id) => ({ id, name: SOUND_PACKS[id].name })),
       notify: { on: np.on, tasks: np.tasks, habits: np.habits, morning: np.morning, daily: np.daily, water: np.water, inApp: np.inApp !== false },
-      punish: S.prefs.punishments !== false,
+      punish: !isEssential() && S.prefs.punishments !== false,
       showDone: prefs().showDone,
     },
   };
@@ -296,6 +324,7 @@ const COMMANDS = {
     else if (action === 'theme') A.setTheme(value);
     else if (action === 'font' || action === 'size') A.setAppearance?.({ [action]: value });
     else if (action === 'sound') setSoundPrefs({ on: !!value });
+    else if (action === 'soundPack') setSoundPrefs({ pack: value });
     else if (action === 'notify') {
       notify.setNotifyPrefs(value || {});
       A.reschedule?.();

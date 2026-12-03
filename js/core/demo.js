@@ -2,9 +2,11 @@
 import { personal } from '../state.js';
 import { today, nowMs } from '../lib/clock.js';
 import { addDays, weekday, addMonths } from '../lib/util.js';
+import { isEssential } from '../edition.js';
 
 export async function seedDemo() {
   const d = today();
+  const essential = isEssential();
   const P1 = 'demo_trabalho';
   const P2 = 'demo_casa';
   const items = [
@@ -12,11 +14,11 @@ export async function seedDemo() {
     { type: 'project', id: P2, data: { name: 'Casa', color: '#5FE3B5', order: 1 } },
     { type: 'tag', id: 'demo_tag_contas', data: { name: 'contas', color: '#F2C14E' } },
     { type: 'tag', id: 'demo_tag_rapido', data: { name: 'rápido', color: '#59C3F0' } },
-    { type: 'prefs', id: 'prefs', data: { name: 'Alex', modus: 'punctual', lastDay: d, waterGoal: 2000, waterGlass: 250 } },
+    { type: 'prefs', id: 'prefs', data: { name: 'Alex', ...(essential ? {} : { modus: 'punctual' }), lastDay: d, waterGoal: 2000, waterGlass: 250 } },
     { type: 'task', data: { title: 'Revisar a proposta do cliente', priority: 'P1', due: d, time: '10:00', projectId: P1, notes: 'Conferir prazos e **valores** antes de enviar.\n- [x] Planilha de custos\n- [ ] Revisar o contrato\nModelo: https://exemplo.com/proposta', createdDay: addDays(d, -1) } },
     { type: 'task', data: { title: 'Responder e-mails pendentes', priority: 'P3', due: d, projectId: P1, tags: ['demo_tag_rapido'], createdDay: d } },
     { type: 'task', data: { title: 'Escrever o relatório do mês', kind: 'timed', duration: 45, priority: 'P2', due: d, projectId: P1, createdDay: d } },
-    { type: 'task', data: { title: 'Arrumar a mesa antes das 18h', kind: 'challenge', priority: 'P3', due: d, createdDay: d } },
+    ...(essential ? [] : [{ type: 'task', data: { title: 'Arrumar a mesa antes das 18h', kind: 'challenge', priority: 'P3', due: d, createdDay: d } }]),
     { type: 'task', data: { title: 'Caminhada de 30 minutos', priority: 'P2', due: d, time: '18:30', recurrence: { type: 'daily' }, createdDay: d } },
     {
       type: 'task',
@@ -62,11 +64,11 @@ export async function seedDemo() {
     { type: 'habit', id: 'demo_ler', data: { title: 'Ler', goal: 10, unit: 'páginas', icon: '📚', color: '#7C8CFF', createdDay: addDays(d, -20) } },
     { type: 'habit', id: 'demo_meditar', data: { title: 'Meditar', goal: 1, icon: '🧘', color: '#5FE3B5', createdDay: addDays(d, -20) } },
     { type: 'habit', id: 'demo_treino', data: { title: 'Treinar', goal: 1, icon: '💪', color: '#C08CF5', days: [1, 3, 5], createdDay: addDays(d, -20) } },
-    { type: 'quit', id: 'demo_refri', data: { title: 'Refrigerante', lastRelapseAt: nowMs() - 9 * 86400000, checkins: [addDays(d, -2), addDays(d, -1)], rewardCycle: 2 } },
+    ...(essential ? [] : [{ type: 'quit', id: 'demo_refri', data: { title: 'Refrigerante', lastRelapseAt: nowMs() - 9 * 86400000, checkins: [addDays(d, -2), addDays(d, -1)], rewardCycle: 2 } }]),
     { type: 'brain', data: { text: 'Marcar o check-up anual', quadrant: 'schedule' } },
     { type: 'brain', data: { text: 'Pesquisar curso de fotografia', quadrant: 'incubator' } },
     { type: 'brain', data: { text: 'Responder a mensagem da Bia', quadrant: 'unorganized' } },
-    { type: 'ev', id: 'ev_demo_start', data: { kind: 'import', xp: 2350, gold: 840, vouchers: 6, voucherProgress: 2, items: { luckyCard: 1, magicDice: 1, respite: 1, freeze: 1 }, note: 'Saldo inicial do modo demo' } },
+    ...(essential ? [] : [{ type: 'ev', id: 'ev_demo_start', data: { kind: 'import', xp: 2350, gold: 840, vouchers: 6, voucherProgress: 2, items: { luckyCard: 1, magicDice: 1, respite: 1, freeze: 1 }, note: 'Saldo inicial do modo demo' } }]),
   ];
   // Histórico dos hábitos: as últimas semanas, com alguns dias falhados para parecer real.
   for (let i = 1; i <= 20; i++) {
@@ -84,7 +86,7 @@ export async function seedDemo() {
     const sc = 58 + ((i * 13) % 37);
     const parts = { exec: Math.min(1, sc / 90), habits: i % 5 ? 0.9 : 0.5, steady: 1, proj: i % 2 ? 0.7 : 0.4, plan: 0.8, focus: i % 3 === 0 ? 0.5 : null };
     items.push({ type: 'score', id: `sc_${day}`, data: { date: day, score: sc, parts, v: 2, tasksDone: n, habitsDone: 2, habitsTotal: i % 5 ? 2 : 3, penalties: i % 4 === 0 ? 1 : 0 } });
-    items.push({ type: 'ev', id: `ev_demo_xp_${day}`, data: { kind: 'done', date: day, xp: 40 + ((i * 53) % 180), gold: 15 + ((i * 17) % 60) } });
+    if (!essential) items.push({ type: 'ev', id: `ev_demo_xp_${day}`, data: { kind: 'done', date: day, xp: 40 + ((i * 53) % 180), gold: 15 + ((i * 17) % 60) } });
     for (let k = 0; k < n; k++) items.push({ type: 'task', data: { title: `Tarefa antiga ${i}.${k + 1}`, priority: 'P3', due: day, done: true, doneAt: new Date(`${day}T${String(9 + k).padStart(2, '0')}:00`).getTime(), createdDay: day } });
     if (i % 3 === 0) items.push({ type: 'ev', id: `ev_focus_demo_${i}`, data: { kind: 'focus', date: day, focusSec: 1500 } });
   }

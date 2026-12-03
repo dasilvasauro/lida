@@ -6,6 +6,7 @@ import { buckets, byPriority } from './tasks.js';
 import { waterToday, waterGoal, isScheduled, isDone } from './habits.js';
 import { today, nowMs } from '../lib/clock.js';
 import { addDays, fmtTime, relDay, plural } from '../lib/util.js';
+import { isEssential, appName } from '../edition.js';
 
 const at = (day, hhmm) => {
   const [y, m, d] = day.split('-').map(Number);
@@ -105,9 +106,9 @@ export function reminders(S, prefs) {
       out.push({
         key: `morning:${day}`,
         at: at(day, prefs.morningAt),
-        title: 'Bom dia! Seu dia no Lida',
+        title: `Bom dia! Seu dia no ${appName()}`,
         body,
-        long: [body, ...list.slice(0, 5).map((t) => `• ${t.title}`), list.length > 5 ? `e mais ${list.length - 5}` : '', 'Seu prêmio do dia está esperando no Lida.'].filter(Boolean).join('\n'),
+        long: [body, ...list.slice(0, 5).map((t) => `• ${t.title}`), list.length > 5 ? `e mais ${list.length - 5}` : '', isEssential() ? '' : 'Seu prêmio do dia está esperando no Lida.'].filter(Boolean).join('\n'),
         summary: 'Resumo da manhã',
         route: 'hoje',
       });

@@ -1,23 +1,38 @@
 // Sons do Lida.
 // Todos são sintetizados na hora com a Web Audio API: nenhum arquivo para baixar, funcionam offline
-// e no APK. São curtos, suaves e com volume baixo por padrão — feitos para recompensar, não assustar.
-// Preferências do aparelho (não sincronizadas): ligado/desligado e volume.
-const KEY = 'lida.sound';
+// e no APK. São curtos, suaves e com volume baixo por padrão.
+// Preferências do aparelho (não sincronizadas): ligado/desligado, volume e conjunto de sons.
+import { isEssential, lsKey } from '../edition.js';
+
+const keySound = () => lsKey('sound');
+
+export const SOUND_PACKS = {
+  padrao: { name: 'Padrão', desc: 'Equilibrado e nítido (original do Lida)', pitch: 1, wave: 'sine', altWave: 'triangle', durMul: 1, gainMul: 1 },
+  suave: { name: 'Suave', desc: 'Notas mais graves e calmas para foco', pitch: 0.78, wave: 'sine', altWave: 'sine', durMul: 1.25, gainMul: 0.85 },
+  cristal: { name: 'Cristal', desc: 'Toques agudos e leves como sino de vidro', pitch: 1.26, wave: 'sine', altWave: 'sine', durMul: 1.15, gainMul: 0.9 },
+  minimal: { name: 'Minimalista', desc: 'Cliques discretos e ultra-curtos', pitch: 1.05, wave: 'triangle', altWave: 'sine', durMul: 0.55, gainMul: 0.7 },
+  retro: { name: 'Retrô', desc: 'Timbre clássico inspirado em sintetizadores 8-bit', pitch: 1, wave: 'triangle', altWave: 'square', durMul: 0.85, gainMul: 0.65 },
+};
+export const SOUND_PACK_ORDER = ['padrao', 'suave', 'cristal', 'minimal', 'retro'];
+export const soundPackUnlocked = () => true; // Todos os conjuntos de sons liberados (garantido no Essential).
 
 let ctx = null;
 let master = null;
 
 export function soundPrefs() {
   try {
-    return { on: true, volume: 0.6, ...JSON.parse(localStorage.getItem(KEY) || '{}') };
+    const raw = JSON.parse(localStorage.getItem(keySound()) || '{}');
+    const pack = SOUND_PACKS[raw.pack] ? raw.pack : 'padrao';
+    return { on: true, volume: 0.6, ...raw, pack };
   } catch {
-    return { on: true, volume: 0.6 };
+    return { on: true, volume: 0.6, pack: 'padrao' };
   }
 }
 export function setSoundPrefs(p) {
   const next = { ...soundPrefs(), ...p };
+  if (!SOUND_PACKS[next.pack]) next.pack = 'padrao';
   try {
-    localStorage.setItem(KEY, JSON.stringify(next));
+    localStorage.setItem(keySound(), JSON.stringify(next));
   } catch {
     /* sem armazenamento */
   }
@@ -53,21 +68,30 @@ export function initSound() {
   window.addEventListener('keydown', wake, true);
 }
 
-// Uma nota com envelope (ataque curto, decaimento exponencial).
+function activePack() {
+  return SOUND_PACKS[soundPrefs().pack] || SOUND_PACKS.padrao;
+}
+
+// Uma nota com envelope (ataque curto, decaimento exponencial), adaptada ao conjunto de sons ativo.
 function note(freq, { at = 0, dur = 0.18, type = 'sine', gain = 0.35, to = null, attack = 0.006 } = {}) {
   const c = ctx;
+  const pk = activePack();
+  const f = freq * pk.pitch;
+  const d = Math.max(0.03, dur * pk.durMul);
+  const gVal = Math.max(0.001, gain * pk.gainMul);
+  const wave = type === 'triangle' ? pk.altWave : pk.wave;
   const t = c.currentTime + at;
   const o = c.createOscillator();
   const g = c.createGain();
-  o.type = type;
-  o.frequency.setValueAtTime(freq, t);
-  if (to) o.frequency.exponentialRampToValueAtTime(to, t + dur);
+  o.type = wave;
+  o.frequency.setValueAtTime(f, t);
+  if (to) o.frequency.exponentialRampToValueAtTime(to * pk.pitch, t + d);
   g.gain.setValueAtTime(0.0001, t);
-  g.gain.exponentialRampToValueAtTime(gain, t + attack);
-  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  g.gain.exponentialRampToValueAtTime(gVal, t + attack);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + d);
   o.connect(g).connect(master);
   o.start(t);
-  o.stop(t + dur + 0.02);
+  o.stop(t + d + 0.02);
 }
 
 // Escala pentatônica (soa bem em qualquer sequência): usada no progresso de sprints e metas.
@@ -105,7 +129,7 @@ const SOUNDS = {
     note(2093, { at: 0.36, dur: 0.6, gain: 0.08 });
     note(1046.5, { at: 0.36, dur: 0.7, gain: 0.18 });
   },
-  // Power-up ativado: subida rápida.
+  // Foco / power-up ativado: subida rápida.
   powerup() {
     note(440, { dur: 0.22, gain: 0.2, to: 1320, type: 'triangle' });
     note(1760, { at: 0.18, dur: 0.16, gain: 0.12 });
@@ -156,6 +180,7 @@ function bike() {
 export function play(name, opts) {
   const p = soundPrefs();
   if (!p.on) return;
+  if (isEssential() && ['coin', 'levelup', 'purchase', 'penalty'].includes(name)) return;
   if (name === 'bike') return bike();
   if (!SOUNDS[name]) return;
   if (!audio()) return;

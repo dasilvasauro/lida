@@ -14,6 +14,7 @@ import { icon, sheet, toast } from '../ui/ui.js';
 import { play } from '../core/sound.js';
 import { haptic } from '../ui/haptics.js';
 import { celebrate } from './celebrate.js';
+import { isEssential } from '../edition.js';
 
 const fmt = (sec) => {
   const s = Math.max(0, Math.round(sec));
@@ -93,9 +94,11 @@ async function pomoFinish() {
   const id = `ev_focus_${endedAt}`;
   if (personal.get(id)) return;
   const batch = [{ type: 'ev', id, data: { kind: 'focus', date: today(), focusSec: pomo.focusMin * 60 } }];
-  const total = focusSeconds() + pomo.focusMin * 60;
-  for (let k = 1; k <= Math.floor(total / 3600); k++) if (!personal.get(`ev_pomo_v_${k}`)) batch.push({ type: 'ev', id: `ev_pomo_v_${k}`, data: { kind: 'focus-voucher', date: today(), vouchers: 1 } });
-  const gotVoucher = batch.length > 1;
+  if (!isEssential()) {
+    const total = focusSeconds() + pomo.focusMin * 60;
+    for (let k = 1; k <= Math.floor(total / 3600); k++) if (!personal.get(`ev_pomo_v_${k}`)) batch.push({ type: 'ev', id: `ev_pomo_v_${k}`, data: { kind: 'focus-voucher', date: today(), vouchers: 1 } });
+  }
+  const gotVoucher = !isEssential() && batch.length > 1;
   await commit(batch);
   toast(gotVoucher ? 'Ciclo concluído. Uma hora de foco acumulada: +1 voucher!' : `Ciclo de ${pomo.focusMin} minutos concluído. Hora da pausa.`, { ms: 4500 });
 }
@@ -234,9 +237,14 @@ export function openPomodoro() {
         $('[data-v="breakMin"]').textContent = `${pomo.breakMin} min`;
         const S = P();
         const secs = focusSeconds(S);
-        const toNext = 60 - Math.floor((secs % 3600) / 60);
         const n = focusToday(S).length;
-        $('[data-foot]').innerHTML = `${n ? `${plural(n, 'ciclo', 'ciclos')} hoje · ` : ''}faltam ${toNext} min de foco para o próximo voucher`;
+        if (isEssential()) {
+          const todayMin = Math.round(sum(focusToday(S), (e) => e.focusSec || 0) / 60);
+          $('[data-foot]').innerHTML = n ? `${plural(n, 'ciclo', 'ciclos')} hoje · ${todayMin} min de foco` : 'Nenhum ciclo concluído hoje';
+        } else {
+          const toNext = 60 - Math.floor((secs % 3600) / 60);
+          $('[data-foot]').innerHTML = `${n ? `${plural(n, 'ciclo', 'ciclos')} hoje · ` : ''}faltam ${toNext} min de foco para o próximo voucher`;
+        }
       };
       paint();
       listeners.add(paint);

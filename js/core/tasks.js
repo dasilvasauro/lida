@@ -6,6 +6,7 @@ import { rewardFor, penaltyFor, priorityGate, commit, useItemEvent, ITEMS } from
 import { today, nowMs } from '../lib/clock.js';
 import { addDays, daysBetween, weekday, uid, ymOf, addMonths } from '../lib/util.js';
 import { dayIPL, grade } from './ipl.js';
+import { isEssential } from '../edition.js';
 
 export const byPriority = (a, b) =>
   (PRIORITY_RANK[a.priority] ?? 4) - (PRIORITY_RANK[b.priority] ?? 4) || (a.time || '99').localeCompare(b.time || '99') || (a.order ?? a._ca ?? 0) - (b.order ?? b._ca ?? 0);
@@ -53,11 +54,12 @@ export function checkTask(data, id = null, S = P()) {
     if (!(data.subtasks || []).length) return { ok: false, msg: 'Um sprint precisa de pelo menos uma etapa.' };
   }
   if (kind === 'bonus' && prev?.kind !== 'bonus') {
+    if (isEssential()) return { ok: false, msg: 'Tarefas bônus não existem no Lida Essential.' };
     if (!(S.money.items.bonusTask > 0)) return { ok: false, msg: 'Você não tem Tarefas Bônus. Elas estão na Loja.', shop: true };
     consume.push('bonusTask');
   }
-  // Limites de prioridade (só quando a prioridade sobe ou a tarefa é nova).
-  if ((data.priority === 'P0' || data.priority === 'P1') && prev?.priority !== data.priority && (!data.due || data.due === d)) {
+  // Limites de prioridade (só quando a prioridade sobe ou a tarefa é nova; sem limites no Essential).
+  if (!isEssential() && (data.priority === 'P0' || data.priority === 'P1') && prev?.priority !== data.priority && (!data.due || data.due === d)) {
     const g = priorityGate(data.priority, S, id);
     if (!g.ok) return { ok: false, msg: `Até o nível ${g.unlock}, o limite é de ${g.cap === 1 ? 'uma tarefa' : `${g.cap} tarefas`} ${data.priority} abertas para hoje. Um item ${ITEMS[g.item].name} na Loja libera mais uma.`, shop: true };
     if (g.consume) consume.push(g.consume);
@@ -95,10 +97,10 @@ export async function toggleTask(id) {
   const t = personal.get(id);
   if (!t) return null;
   if (!t.done) {
-    const reward = t.failed ? { xp: 0, gold: 0, parts: [] } : rewardFor(t);
+    const reward = isEssential() || t.failed ? { xp: 0, gold: 0, parts: [] } : rewardFor(t);
     const day = today();
     const batch = [{ type: 'task', id, data: { ...strip(t), done: true, doneAt: nowMs() } }];
-    if (reward.xp || reward.gold) batch.push({ type: 'ev', id: doneEventId(id), data: { kind: 'done', ref: id, date: day, xp: reward.xp, gold: reward.gold } });
+    if (!isEssential() && (reward.xp || reward.gold)) batch.push({ type: 'ev', id: doneEventId(id), data: { kind: 'done', ref: id, date: day, xp: reward.xp, gold: reward.gold } });
     // Repetição: a próxima ocorrência tem id derivado da série e da data, então dois aparelhos
     // concluindo a mesma tarefa não criam duas cópias.
     if (t.recurrence && !t.nextGenerated) {
@@ -207,7 +209,8 @@ export async function processDays() {
   if (last && last < d) {
     let day = last < addDays(d, -MAX_DAYS) ? addDays(d, -MAX_DAYS) : last;
     const running = { xp: S.money.xp, gold: S.money.gold, level: S.money.level };
-    const punish = S.prefs.punishments !== false;
+    const essential = isEssential();
+    const punish = !essential && S.prefs.punishments !== false;
     while (day < d) {
       let tasksDone = 0;
       let penalties = 0;
@@ -218,6 +221,7 @@ export async function processDays() {
           summary.archived++;
           continue;
         }
+        if (essential) continue;
         batch.push({ type: 'task', id: t.id, data: { ...strip(t), failed: true } });
         summary.failed.push(t);
         penalties++;

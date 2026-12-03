@@ -437,3 +437,43 @@ test('foco global: tarefa em foco, Pomodoro no registro sincronizado e resumo', 
   await F.setFocus(null);
   assert.equal(F.focusOf(P()).taskId, null);
 });
+
+test('Lida Essential: bases separadas, sem XP/ouro/limites de P0 e todos os temas/sons liberados', async () => {
+  const ed = await import('../js/edition.js');
+  const theme = await import('../js/ui/theme.js');
+  const sound = await import('../js/core/sound.js');
+  try {
+    ed.setEditionForTest('essential');
+    assert.equal(ed.isEssential(), true);
+    assert.equal(ed.appName(), 'Lida Essential');
+    assert.equal(ed.dbName(false), 'lida3-essential');
+    assert.equal(ed.lsKey('prefs'), 'lida.essential.prefs');
+    assert.equal(ed.profilePersonalField(), 'essentialPersonal');
+    assert.ok(theme.THEME_ORDER.every((id) => theme.isFreeTheme(id)));
+    assert.ok(sound.SOUND_PACK_ORDER.length >= 5);
+
+    // Sem limite de P0 no Essential.
+    const c = tasks.checkTask({ title: 'P0 sem trava', priority: 'P0', due: today() });
+    assert.equal(c.ok, true);
+    assert.deepEqual(c.consume, []);
+
+    // Concluir tarefa no Essential não gera XP nem ouro.
+    const xpBefore = P().money.xp;
+    const goldBefore = P().money.gold;
+    const id = await tasks.addTask({ title: 'Tarefa Essential', priority: 'P0', due: today() });
+    const r = await tasks.toggleTask(id);
+    assert.equal(r.done, true);
+    assert.deepEqual([r.reward.xp, r.reward.gold], [0, 0]);
+    assert.equal(P().money.xp, xpBefore);
+    assert.equal(P().money.gold, goldBefore);
+
+    // Hábito no Essential mantém sequência individual sem gerar voucherProgress.
+    const vpBefore = P().money.voucherProgress + P().money.vouchers * 3;
+    const hid = await habits.saveHabit(null, { title: 'Alongar Essential', goal: 1 });
+    await habits.tap(P().byId.get(hid));
+    assert.equal(habits.streak(P(), P().byId.get(hid)), 1);
+    assert.equal(P().money.voucherProgress + P().money.vouchers * 3, vpBefore);
+  } finally {
+    ed.setEditionForTest(null);
+  }
+});
