@@ -4,7 +4,8 @@ name: Linux
 
 on:
   push:
-    paths: ['desktop/**', 'js/**', 'css/**', 'index.html', '.github/workflows/linux.yml']
+    branches: [main]
+    tags: ['v*']
   workflow_dispatch:
 
 permissions:

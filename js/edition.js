@@ -36,6 +36,7 @@ export const getEdition = () => forcedEdition || detectEdition();
 export const isEssential = () => getEdition() === 'essential';
 
 export const appName = () => (isEssential() ? 'Lida Essential' : 'Lida');
+export const appIcon = () => (isEssential() ? 'icons/essential-192x192.png' : 'icons/pwa-192x192.png');
 export const brandHtml = () => (isEssential() ? '<span>Lida</span><span class="edition-tag">Essential</span>' : '<span>Lida</span>');
 export const brandTitle = (section = '') => {
   const base = appName();

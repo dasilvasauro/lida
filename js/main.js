@@ -35,7 +35,7 @@ import { openPomodoro, initTimers, paintChip, pickFocus } from './views/focus.js
 import { openBrain } from './views/brain.js';
 import { openSearch } from './views/search.js';
 import { fmtInt, fmtTime } from './lib/util.js';
-import { isEssential, appName, brandHtml, brandTitle, dbName, lsKey } from './edition.js';
+import { isEssential, appName, appIcon, brandHtml, brandTitle, dbName, lsKey } from './edition.js';
 import { syncMicrosoftCalendar, onCalendar } from './core/calendar.js';
 
 const getViews = () => (isEssential() ? { hoje: todayView, planejar: planView, habitos: habitsView, eu: meView, ajustes: settingsView } : { hoje: todayView, planejar: planView, habitos: habitsView, loja: shopView, eu: meView, ajustes: settingsView });
@@ -224,7 +224,7 @@ function shell() {
   const nav = getNav();
   document.getElementById('app').innerHTML = `
     <nav class="nav" aria-label="Seções">
-      <a class="brand" href="#hoje"><img src="icons/pwa-192x192.png" alt="" width="28" height="28">${brandHtml()}</a>
+      <a class="brand" href="#hoje"><img src="${appIcon()}" alt="" width="28" height="28">${brandHtml()}</a>
       ${nav.map(([id, label, ic]) => `<a href="#${id}" data-nav="${id}">${icon(ic)}<span>${label}</span><span class="count" data-count="${id}"></span></a>`).join('')}
       <span class="nav-pill" aria-hidden="true"></span>
       <div class="rail-tools rail-projects" data-railproj hidden></div>

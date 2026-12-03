@@ -7,7 +7,8 @@ name: Windows
 
 on:
   push:
-    paths: ['desktop/**', 'js/**', 'css/**', 'index.html', 'essential.html', 'manifest*.webmanifest', '.github/workflows/windows.yml']
+    branches: [main]
+    tags: ['v*']
   workflow_dispatch:
 
 permissions:
@@ -24,6 +25,7 @@ jobs:
           - edition: standard
             app_exe: Lida
             cli_exe: lida
+            icon_ico: icons/favicon.ico
             zip_name: Lida-Windows.zip
             artifact_name: lida-windows
             app_entry: desktop/entries/lida_app.py
@@ -31,6 +33,7 @@ jobs:
           - edition: essential
             app_exe: LidaEssential
             cli_exe: lida-essential
+            icon_ico: icons/essential.ico
             zip_name: Lida-Essential-Windows.zip
             artifact_name: lida-essential-windows
             app_entry: desktop/entries/lida_essential_app.py
@@ -42,11 +45,12 @@ jobs:
         with:
           python-version: '3.12'
           cache: pip
+          cache-dependency-path: desktop/requirements-build.txt
 
       - name: Instalar dependências (PySide6, PyInstaller, pyflakes)
         run: |
           python -m pip install --upgrade pip
-          pip install PySide6 pyinstaller pyflakes
+          pip install -r desktop/requirements-build.txt
 
       - name: Conferir código Python e testes desktop
         shell: pwsh
@@ -69,7 +73,7 @@ jobs:
         run: |
           pyinstaller --noconfirm --clean --onedir --windowed `
             --name "${{ matrix.app_exe }}" `
-            --icon "icons/favicon.ico" `
+            --icon "${{ matrix.icon_ico }}" `
             --paths "desktop" `
             --add-data "build/web_stage;app" `
             "${{ matrix.app_entry }}"
@@ -79,7 +83,7 @@ jobs:
         run: |
           pyinstaller --noconfirm --clean --onefile --console `
             --name "${{ matrix.cli_exe }}" `
-            --icon "icons/favicon.ico" `
+            --icon "${{ matrix.icon_ico }}" `
             --paths "desktop" `
             "${{ matrix.cli_entry }}"
 
@@ -100,3 +104,4 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: ${{ matrix.zip_name }}
+          generate_release_notes: true

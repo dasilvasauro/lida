@@ -2,7 +2,7 @@
 // O app inteiro funciona offline depois da primeira abertura.
 // Ao publicar uma nova versão, aumente VERSION aqui e app.version em js/state.js.
 // A lista SHELL é conferida pelos testes (npm test): todo arquivo do app precisa estar nela.
-const VERSION = 'lida-v3.0.0-alfa.9';
+const VERSION = 'lida-v3.0.0-alfa.25';
 const SHELL = [
   './',
   'index.html',
@@ -18,6 +18,11 @@ const SHELL = [
   'fonts/manrope.woff2',
   'fonts/nunito.woff2',
   'icons/apple-touch-icon.png',
+  'icons/essential-192x192.png',
+  'icons/essential-512x512.png',
+  'icons/essential-apple-touch-icon.png',
+  'icons/essential-maskable-512x512.png',
+  'icons/essential.ico',
   'icons/favicon.ico',
   'icons/icon.svg',
   'icons/maskable-512x512.png',

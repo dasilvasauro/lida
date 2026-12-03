@@ -13,7 +13,7 @@ import { isNative, plugin, hasPlugin } from '../native.js';
 import { hash32 } from '../lib/util.js';
 import { nowMs } from '../lib/clock.js';
 import { play } from './sound.js';
-import { lsKey, appName } from '../edition.js';
+import { lsKey, appName, appIcon } from '../edition.js';
 
 const keyNotify = () => lsKey('notify');
 const keyState = () => lsKey('notify.scheduled');
@@ -252,7 +252,7 @@ async function showWeb(w) {
   try {
     const reg = await navigator.serviceWorker?.getRegistration();
     const actions = w.actions === 'TASK' ? [{ action: 'done', title: 'Concluir' }, { action: 'snooze', title: 'Lembrar em 1 h' }] : w.actions === 'WATER' ? [{ action: 'water', title: 'Bebi um copo' }] : [];
-    const opts = { body: w.long || w.body, tag: `lida-${w.id}`, icon: 'icons/pwa-192x192.png', badge: 'icons/pwa-192x192.png', data: { route: w.route || '', extra: w.extra || {} }, actions, renotify: true };
+    const opts = { body: w.long || w.body, tag: `lida-${w.id}`, icon: appIcon(), badge: appIcon(), data: { route: w.route || '', extra: w.extra || {} }, actions, renotify: true };
     if (reg) await reg.showNotification(w.title, opts);
     else new Notification(w.title, opts);
   } catch {

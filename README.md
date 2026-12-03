@@ -1,10 +1,13 @@
-# Lida
+# Lida (e Lida Essential)
 
-Tarefas e hábitos num só lugar, com uma pequena recompensa a cada passo concluído.
-Funciona no navegador (celular e computador) e como app Android, offline, com os dados cifrados no aparelho.
+Tarefas e hábitos num só lugar — disponível em duas edições com bases totalmente independentes:
 
-> **Lida 3 — alfa 8.** Esta é a reescrita completa do Lida, na mesma base do Pago e do Zelo.
-> A versão anterior (React) continua no ar na branch `main` até a nova alcançar o que ela fazia.
+- **Lida**: a experiência completa com recompensas, níveis, Loja e gamificação a cada passo concluído.
+- **Lida Essential**: a nova edição sem gamificação (sem XP, moedas, Loja, conquistas ou prêmios diários), com identidade visual própria em verde-esmeralda, todos os temas e conjuntos de sons liberados, login e leitura do Calendário Microsoft e bases 100% separadas (mesmo usando o mesmo e-mail).
+
+Funciona no navegador (PWA), no **Android** (APKs separados), no **Windows** (executáveis `.exe` separados com widget rápido na bandeja e atalho global personalizável) e no **Linux** (Qt/PySide6), offline e com criptografia ponta a ponta no aparelho.
+
+> **Lida 3 — alfa 25 (com chegada do Lida Essential e port para Windows).** Esta é a base moderna do Lida, na mesma arquitetura do Pago e do Zelo.
 
 ---
 
@@ -15,13 +18,15 @@ Funciona no navegador (celular e computador) e como app Android, offline, com os
 3. [Usar na web](#usar-na-web)
 4. [Usar no Android (APK)](#usar-no-android-apk)
 5. [Lida para Linux](#lida-para-linux) (app, CLI `lida` e widgets do Plasma)
-6. [Lembretes](#lembretes)
-7. [Foco](#foco)
-8. [Trazer os dados do Lida anterior](#trazer-os-dados-do-lida-anterior)
-9. [Privacidade e sincronização](#privacidade-e-sincronização)
-10. [Sua parte: publicar](#sua-parte-publicar)
-11. [Desenvolvimento](#desenvolvimento)
-12. [Limites honestos](#limites-honestos)
+6. [Lida para Windows](#lida-para-windows) (`.exe` separados, widget na bandeja e atalho global)
+7. [Lida Essential](#lida-essential) (edição sem gamificação, bases separadas e conta/calendário Microsoft)
+8. [Lembretes](#lembretes)
+9. [Foco](#foco)
+10. [Trazer os dados do Lida anterior](#trazer-os-dados-do-lida-anterior)
+11. [Privacidade e sincronização](#privacidade-e-sincronização)
+12. [Sua parte: publicar](#sua-parte-publicar)
+13. [Desenvolvimento](#desenvolvimento)
+14. [Limites honestos](#limites-honestos)
 
 ---
 
@@ -49,7 +54,7 @@ Funciona no navegador (celular e computador) e como app Android, offline, com os
 | alfa 6 | **IPL** revisado com gráfico e explicação, **resumo do dia** e **do mês**, subtarefas visíveis e recolhíveis, editar segurando, seletor de horário próprio, água com copo e garrafa, qualquer emoji nos hábitos, avisos dispensáveis, mais lembretes (antecedência, atrasadas, hábitos, caixa de entrada, aviso com o app aberto), **cronômetro na notificação** (Live Update no Android 16) | Pronta |
 | alfa 7 | **Foco global** (tarefa em foco e cronômetros sincronizados entre aparelhos), **Painel** em telas largas (Hoje + Planejar + resumo), notificação do foco colorida, **relógio flutuante** e widget **Anéis** no Android, tamanho real da interface, constância da água, hábitos em dia de folga, reflexões em tela cheia | Pronta |
 | alfa 8 | **Lida para Linux** (Qt/PySide6): menu global do KDE, bandeja, CLI `lida`, widgets do Plasma (foco/Pomodoro e Anéis), script de instalação | Pronta |
-| alfa 9 | **Lida para Windows** (widget rápido na bandeja com atalho global personalizável, CLI, build `.exe` no Actions) e **Lida Essential** (versão sem gamificação, bases separadas, todos os temas e conjuntos de sons liberados, login e calendário Microsoft, APK e `.exe` separados) | **Esta versão** |
+| alfa 25 | **Lida para Windows** (widget rápido na bandeja com atalho global personalizável, CLI, build `.exe` no Actions) e **Lida Essential** (versão sem gamificação, ícone verde-esmeralda próprio, bases separadas, todos os temas e conjuntos de sons liberados, login e calendário Microsoft, APK e `.exe` separados) | **Esta versão** |
 
 ## Como o jogo funciona
 

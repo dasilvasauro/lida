@@ -559,11 +559,11 @@ class Window(QMainWindow):
         icon = QIcon() if paths.IS_WINDOWS else QIcon.fromTheme(self.app_id + "-tray")
         if icon.isNull():
             icon = QIcon()
-            if paths.IS_WINDOWS:
-                ico = paths.WEB_DIR / "icons" / "favicon.ico"
+            if paths.IS_WINDOWS or self.essential:
+                ico = paths.WEB_DIR / "icons" / ("essential.ico" if self.essential else "favicon.ico")
                 if ico.exists():
                     icon.addFile(str(ico))
-                p192 = paths.WEB_DIR / "icons" / "pwa-192x192.png"
+                p192 = paths.WEB_DIR / "icons" / ("essential-192x192.png" if self.essential else "pwa-192x192.png")
                 if p192.exists():
                     icon.addFile(str(p192))
             else:
@@ -688,8 +688,8 @@ def main(force_edition=None):
     app.setQuitOnLastWindowClosed(False)
     icon = QIcon() if paths.IS_WINDOWS else QIcon.fromTheme(app_id)
     if icon.isNull():
-        ico = paths.WEB_DIR / "icons" / "favicon.ico"
-        png = paths.WEB_DIR / "icons" / "pwa-512x512.png"
+        ico = paths.WEB_DIR / "icons" / ("essential.ico" if paths.IS_ESSENTIAL else "favicon.ico")
+        png = paths.WEB_DIR / "icons" / ("essential-512x512.png" if paths.IS_ESSENTIAL else "pwa-512x512.png")
         icon = QIcon(str(ico if paths.IS_WINDOWS and ico.exists() else png))
     app.setWindowIcon(icon)
     win = Window(app, background=args.background or args.widget, debug=args.debug, demo=args.demo)

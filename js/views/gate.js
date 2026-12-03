@@ -6,7 +6,7 @@ import { createKey, unlockKey } from '../lib/crypto.js';
 import { uid, esc, fmtInt } from '../lib/util.js';
 import { icon } from '../ui/ui.js';
 import { isNative } from '../native.js';
-import { isEssential, appName, brandHtml, lsKey } from '../edition.js';
+import { isEssential, appName, appIcon, brandHtml, lsKey } from '../edition.js';
 
 let host;
 function screen(html) {
@@ -19,7 +19,7 @@ function screen(html) {
   host.hidden = false;
   host.innerHTML = html.includes('data-intro')
     ? `<div class="gate-card">${html}</div>`
-    : `<div class="gate-card"><img class="gate-logo" src="icons/pwa-192x192.png" alt="" width="60" height="60"><h1 class="brand-heading">${brandHtml()}</h1>${html}</div>`;
+    : `<div class="gate-card"><img class="gate-logo" src="${appIcon()}" alt="" width="60" height="60"><h1 class="brand-heading">${brandHtml()}</h1>${html}</div>`;
   host.querySelector('input')?.focus();
   return host;
 }
@@ -92,7 +92,7 @@ export function intro() {
   const SLIDES = introSlides();
   return new Promise((resolve) => {
     const h = screen(`<div class="intro" data-intro>
-      <div class="intro-brand"><img src="icons/pwa-192x192.png" alt="" width="32" height="32"><b class="brand-heading">${brandHtml()}</b></div>
+      <div class="intro-brand"><img src="${appIcon()}" alt="" width="32" height="32"><b class="brand-heading">${brandHtml()}</b></div>
       <div class="intro-track" data-track>${SLIDES.map((sl, i) => `<section class="intro-slide" aria-roledescription="slide" aria-label="${i + 1} de ${SLIDES.length}"><div class="intro-art">${sl.art}</div><h2>${sl.title}</h2><p>${sl.text}</p></section>`).join('')}</div>
       <div class="intro-dots" role="tablist">${SLIDES.map((_, i) => `<button type="button" role="tab" aria-label="Ir para ${i + 1}" data-dot="${i}"></button>`).join('')}</div>
       <div class="intro-actions"><button type="button" class="gate-link" data-skip>Pular</button><button type="button" class="btn primary" data-next>Próximo</button></div>

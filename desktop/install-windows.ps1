@@ -157,7 +157,7 @@ $Sc  = $Wsh.CreateShortcut($LnkPath)
 $Sc.TargetPath       = $VenvPyw
 $Sc.Arguments        = "`"$LauncherPy`""
 $Sc.WorkingDirectory = $DataDir
-$Sc.IconLocation     = Join-Path $AppDir 'icons\favicon.ico'
+$Sc.IconLocation     = Join-Path $AppDir $(if ($IsEssential) { 'icons\essential.ico' } else { 'icons\favicon.ico' })
 $Sc.Description      = if ($IsEssential) { 'Lida Essential - Tarefas, habitos e foco' } else { 'Lida - Tarefas e habitos' }
 $Sc.Save()
 Ok "Atalho criado no Menu Iniciar: $AppName"

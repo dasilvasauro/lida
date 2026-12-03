@@ -10,10 +10,9 @@
   "background_color": "#0f1217",
   "theme_color": "#0f1217",
   "icons": [
-    { "src": "icons/pwa-192x192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "icons/pwa-512x512.png", "sizes": "512x512", "type": "image/png" },
-    { "src": "icons/maskable-512x512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
-    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+    { "src": "icons/essential-192x192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/essential-512x512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/essential-maskable-512x512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
   "shortcuts": [
     { "name": "Hoje", "url": "./essential.html#hoje" },
