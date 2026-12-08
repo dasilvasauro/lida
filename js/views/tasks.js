@@ -1,7 +1,7 @@
 // Peças das listas de tarefas: linha (por tipo), cartão do sprint, adicionar rápido e o painel de edição.
 import { P, app, prefs, personal } from '../state.js';
 import { PRIORITIES, TASK_KINDS, recurrenceLabel } from '../core/model.js';
-import { toggleTask, toggleSub, addTask, saveTask, removeTask, strip, checkTask, sprintInfo } from '../core/tasks.js';
+import { toggleTask, toggleSub, addTask, saveTask, removeTask, strip, checkTask, sprintInfo, KANBAN_STATUSES, taskStatus, setTaskStatus } from '../core/tasks.js';
 import { ITEMS, applyTaskItem } from '../core/game.js';
 import { esc, uid, relDay, fmtTime, plural, addDays, weekday, WD_SHORT, WD_LETTER, fmtDateHuman, isoOfMs } from '../lib/util.js';
 import { today } from '../lib/clock.js';
@@ -378,6 +378,14 @@ export function openTask(id) {
     if (kind === 'timed' && t.duration) rows.push([icon('timer'), 'Duração', `${t.duration} min`]);
     if (t.recurrence) rows.push([icon('repeat'), 'Repete', esc(recurrenceLabel(t.recurrence))]);
     if (proj) rows.push([icon('folder'), 'Projeto', `<a href="#projeto-${esc(proj.id)}" data-goproj class="tag"><i class="dot" style="--c:${esc(proj.color || 'var(--accent)')}"></i>${esc(proj.name)}</a>`]);
+    if (isEssential() && kind !== 'routine') {
+      const curSt = taskStatus(t);
+      rows.push([
+        icon('sections'),
+        'Status',
+        `<select class="kb-sel" data-tdstatus aria-label="Status no quadro">${KANBAN_STATUSES.map((s) => `<option value="${s.id}"${s.id === curSt ? ' selected' : ''}>${esc(s.label)}</option>`).join('')}</select>`,
+      ]);
+    }
     if (tags.length) rows.push([icon('tag'), 'Etiquetas', tags.map((g) => `<span class="tagchip" style="--c:${esc(g.color || 'var(--dim)')}">@${esc(g.name)}</span>`).join(' ')]);
     if (t.done && t.doneAt) rows.push([icon('check'), 'Concluída', esc(fmtDateHuman(isoOfMs(t.doneAt)))]);
     let sprint = '';
@@ -436,6 +444,12 @@ export function openTask(id) {
       setTimeout(() => focusTask(id), 230);
     });
     el.querySelector('[data-goproj]')?.addEventListener('click', () => close());
+    el.querySelector('[data-tdstatus]')?.addEventListener('change', async (e) => {
+      await setTaskStatus(id, e.target.value);
+      play(e.target.value === 'done' ? 'complete' : 'tick');
+      haptic(e.target.value === 'done' ? 'done' : 'tick');
+      draw(el);
+    });
     el.querySelectorAll('[data-tdsub]').forEach(
       (c) =>
         (c.onchange = async () => {
@@ -542,6 +556,7 @@ export function editTask(id, defaults = {}) {
         <div class="wdays" role="group" aria-label="Dias da semana">${[1, 2, 3, 4, 5, 6, 0].map((d) => `<label><input type="checkbox" name="rdays" value="${d}"${(t.recurrence?.weekdays || []).includes(d) ? ' checked' : ''}><span title="${WD_SHORT[d]}">${WD_LETTER[d]}</span></label>`).join('')}</div></div>
       <div class="field"><span>Etiquetas</span><div class="chips tag-pick" data-tags>${tagChips(S, t.tags || [])}</div></div>
       ${S.project.length ? `<label class="field"><span>Projeto</span><select name="projectId">${opt('', 'Nenhum', !t.projectId)}${S.project.map((p) => opt(p.id, p.name, p.id === t.projectId)).join('')}</select></label>` : ''}
+      ${isEssential() ? `<label class="field"><span>Status (Quadro)</span><select name="status">${KANBAN_STATUSES.map((s) => opt(s.id, s.label, taskStatus(t) === s.id)).join('')}</select></label>` : ''}
       <div class="field"><span data-sublabel>${kind === 'sprint' ? 'Etapas do sprint' : 'Subtarefas'}</span>
         <ul class="subs" data-subs>${subHtml()}</ul>
         <div class="sub-add"><input data-subnew placeholder="${kind === 'sprint' ? 'Adicionar etapa' : 'Adicionar subtarefa'}" autocomplete="off" aria-label="Nova subtarefa"><button type="button" class="btn small" data-subadd>${icon('plus')}Adicionar</button></div>
@@ -732,9 +747,15 @@ export function editTask(id, defaults = {}) {
           return toast(c.msg, c.shop ? { action: 'Ir à Loja', onAction: () => (close(), app.nav('loja')), ms: 5000 } : { ms: 5000 });
         }
         close();
-        if (id) await saveTask(id, data, c.consume);
-        else {
+        if (id) {
+          await saveTask(id, data, c.consume);
+          if (isEssential() && v.status && v.status !== taskStatus(P().byId.get(id))) {
+            await setTaskStatus(id, v.status);
+          }
+        } else {
+          if (isEssential() && v.status && v.status !== 'done') data.status = v.status;
           app.lastAdded = await addTask(data, c.consume);
+          if (isEssential() && v.status === 'done' && app.lastAdded) await setTaskStatus(app.lastAdded, 'done');
           play('tick');
         }
         if (c.consume.length) toast(`${c.consume.map((k) => ITEMS[k].name).join(' e ')} usado.`);

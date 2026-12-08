@@ -545,3 +545,25 @@ test('Updater (Lida Essential): comparação de versões, seleção de release e
   assert.equal(rel?.tag_name, 'v3.0.0-alfa.28');
   assert.equal(upd.findEssentialApk(rel)?.name, 'Lida-Essential-v3.0.0-alfa.28.apk');
 });
+
+test('Quadro Kanban (Lida Essential): status, transições e exclusão de rejeitadas de taskOpen', async () => {
+  const { taskOpen } = await import('../js/core/model.js');
+  const id = await tasks.addTask({ title: 'Tarefa Kanban', priority: 'P1', due: today() });
+  assert.equal(tasks.taskStatus(P().byId.get(id)), 'backlog');
+
+  await tasks.setTaskStatus(id, 'doing');
+  assert.equal(tasks.taskStatus(P().byId.get(id)), 'doing');
+  assert.equal(taskOpen(P().byId.get(id)), true);
+
+  await tasks.setTaskStatus(id, 'review');
+  assert.equal(tasks.taskStatus(P().byId.get(id)), 'review');
+
+  await tasks.setTaskStatus(id, 'done');
+  assert.equal(tasks.taskStatus(P().byId.get(id)), 'done');
+  assert.equal(P().byId.get(id)?.done, true);
+
+  await tasks.setTaskStatus(id, 'rejected');
+  assert.equal(tasks.taskStatus(P().byId.get(id)), 'rejected');
+  assert.equal(P().byId.get(id)?.done, undefined);
+  assert.equal(taskOpen(P().byId.get(id)), false);
+});

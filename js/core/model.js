@@ -44,7 +44,7 @@ export const TASK_KINDS = {
   routine: { label: 'Rotina', icon: 'repeat', hint: '' },
 };
 
-export const taskOpen = (t) => !t.done && !t.failed && !t.archived;
+export const taskOpen = (t) => !t.done && !t.failed && !t.archived && t.status !== 'rejected';
 
 /* ---------- Economia ---------- */
 export const levelOf = (xp) => Math.floor(Math.sqrt(Math.max(0, xp) / 100)) + 1;

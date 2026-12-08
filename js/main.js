@@ -20,6 +20,7 @@ import { initPickers } from './ui/pickers.js';
 import { isNative, plugin, call } from './native.js';
 import * as gate from './views/gate.js';
 import { todayView, planView } from './views/today.js';
+import { kanbanView } from './views/kanban.js';
 import { habitsView } from './views/habits.js';
 import { shopView } from './views/shop.js';
 import { settingsView } from './views/settings.js';
@@ -39,12 +40,13 @@ import { isEssential, appName, appIcon, brandHtml, brandTitle, dbName, lsKey } f
 import { syncMicrosoftCalendar, onCalendar } from './core/calendar.js';
 import { initLocalSync, onLocalSync, syncNow as syncLocalNow, TRANSPORT_LABEL } from './core/local-sync.js';
 
-const getViews = () => (isEssential() ? { hoje: todayView, planejar: planView, habitos: habitsView, eu: meView, ajustes: settingsView } : { hoje: todayView, planejar: planView, habitos: habitsView, loja: shopView, eu: meView, ajustes: settingsView });
+const getViews = () => (isEssential() ? { hoje: todayView, planejar: planView, quadro: kanbanView, habitos: habitsView, eu: meView, ajustes: settingsView } : { hoje: todayView, planejar: planView, habitos: habitsView, loja: shopView, eu: meView, ajustes: settingsView });
 const getNav = () =>
   isEssential()
     ? [
         ['hoje', 'Hoje', 'today'],
         ['planejar', 'Planejar', 'upcoming'],
+        ['quadro', 'Quadro', 'sections'],
         ['habitos', 'Hábitos', 'habit'],
         ['eu', 'Eu', 'user'],
       ]
@@ -328,6 +330,7 @@ function route() {
   current = next;
   const board = isBoard() && (current === 'hoje' || current === 'planejar');
   document.body.classList.toggle('is-board', board);
+  document.body.classList.toggle('is-kanban', current === 'quadro');
   const navKey = current === 'ajustes' ? 'eu' : board ? 'hoje' : current;
   document.querySelectorAll('[data-nav]').forEach((a) => {
     a.classList.toggle('on', a.dataset.nav === navKey);

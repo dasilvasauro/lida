@@ -2,7 +2,7 @@
 // O app inteiro funciona offline depois da primeira abertura.
 // Ao publicar uma nova versão, aumente VERSION aqui e app.version em js/state.js.
 // A lista SHELL é conferida pelos testes (npm test): todo arquivo do app precisa estar nela.
-const VERSION = 'lida-v3.0.0-alfa.28';
+const VERSION = 'lida-v3.0.0-alfa.29';
 const SHELL = [
   './',
   'index.html',
@@ -80,6 +80,7 @@ const SHELL = [
   'js/views/focus.js',
   'js/views/gate.js',
   'js/views/habits.js',
+  'js/views/kanban.js',
   'js/views/me.js',
   'js/views/search.js',
   'js/views/settings.js',

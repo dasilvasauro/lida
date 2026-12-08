@@ -8,6 +8,45 @@ import { addDays, daysBetween, weekday, uid, ymOf, addMonths } from '../lib/util
 import { dayIPL, grade } from './ipl.js';
 import { isEssential } from '../edition.js';
 
+export const KANBAN_STATUSES = [
+  { id: 'backlog', label: 'Backlog', tone: 'muted' },
+  { id: 'doing', label: 'Fazendo', tone: 'accent' },
+  { id: 'review', label: 'Em análise', tone: 'warn' },
+  { id: 'done', label: 'Concluído', tone: 'pos' },
+  { id: 'rejected', label: 'Rejeitado', tone: 'neg' },
+];
+export const KANBAN_BY_ID = Object.fromEntries(KANBAN_STATUSES.map((s) => [s.id, s]));
+
+export function taskStatus(t) {
+  if (!t) return 'backlog';
+  if (t.done) return 'done';
+  if (t.status === 'doing' || t.status === 'review' || t.status === 'rejected') return t.status;
+  return 'backlog';
+}
+
+export async function setTaskStatus(id, status) {
+  const t = personal.get(id);
+  if (!t || !KANBAN_BY_ID[status]) return null;
+  if (status === 'done') {
+    if (!t.done) return toggleTask(id);
+    if (t.status !== 'done') await personal.patch(id, { status: 'done' });
+    return { done: true, status: 'done' };
+  }
+  const data = strip(t);
+  delete data.done;
+  delete data.doneAt;
+  if (status === 'rejected') {
+    data.status = 'rejected';
+    data.rejectedAt = data.rejectedAt || nowMs();
+  } else {
+    data.status = status;
+    delete data.rejectedAt;
+  }
+  await personal.save('task', data, id);
+  if (personal.get(doneEventId(id))) await personal.remove(doneEventId(id));
+  return { done: false, status };
+}
+
 export const byPriority = (a, b) =>
   (PRIORITY_RANK[a.priority] ?? 4) - (PRIORITY_RANK[b.priority] ?? 4) || (a.time || '99').localeCompare(b.time || '99') || (a.order ?? a._ca ?? 0) - (b.order ?? b._ca ?? 0);
 export const byDue = (a, b) => (a.due || '9999').localeCompare(b.due || '9999') || byPriority(a, b);
@@ -99,7 +138,7 @@ export async function toggleTask(id) {
   if (!t.done) {
     const reward = isEssential() || t.failed ? { xp: 0, gold: 0, parts: [] } : rewardFor(t);
     const day = today();
-    const batch = [{ type: 'task', id, data: { ...strip(t), done: true, doneAt: nowMs() } }];
+    const batch = [{ type: 'task', id, data: { ...strip(t), done: true, doneAt: nowMs(), status: 'done' } }];
     if (!isEssential() && (reward.xp || reward.gold)) batch.push({ type: 'ev', id: doneEventId(id), data: { kind: 'done', ref: id, date: day, xp: reward.xp, gold: reward.gold } });
     // Repetição: a próxima ocorrência tem id derivado da série e da data, então dois aparelhos
     // concluindo a mesma tarefa não criam duas cópias.
@@ -120,6 +159,7 @@ export async function toggleTask(id) {
   const data = strip(t);
   delete data.done;
   delete data.doneAt;
+  if (data.status === 'done') data.status = 'backlog';
   await personal.save('task', data, id);
   if (personal.get(doneEventId(id))) await personal.remove(doneEventId(id));
   return { done: false };
