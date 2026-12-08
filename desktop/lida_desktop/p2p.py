@@ -135,8 +135,11 @@ class P2PManager:
         return self.status()
 
     def start(self):
-        self._start_http()
-        self._start_bluetooth()
+        try:
+            self._start_http()
+        except Exception:  # noqa: BLE001
+            self.http_ok = False
+        threading.Thread(target=self._start_bluetooth, daemon=True).start()
         threading.Thread(target=self._adb_loop, daemon=True).start()
 
     def stop(self):
@@ -367,28 +370,37 @@ class P2PManager:
         if not hasattr(socket, "AF_BLUETOOTH") or not hasattr(socket, "BTPROTO_RFCOMM"):
             self.bt_error = "Python deste sistema não tem suporte a socket Bluetooth RFCOMM."
             return
+        bind_addrs = [getattr(socket, "BDADDR_ANY", "00:00:00:00:00:00")]
+        if not paths.IS_WINDOWS and "" not in bind_addrs:
+            bind_addrs.append("")
         srv = None
-        for ch in (4, 5, 6, 7, 0):
-            try:
-                s = socket.socket(socket.AF_BLUETOOTH, socket.SOCK_STREAM, socket.BTPROTO_RFCOMM)
-                s.bind(("", ch))
-                s.listen(4)
-                srv = s
-                addr, bound_ch = s.getsockname()
-                self.bt_address = str(addr or "")
-                self.bt_channel = int(bound_ch or ch)
-                break
-            except OSError as e:
-                self.bt_error = str(e)
+        for addr_any in bind_addrs:
+            for ch in (4, 5, 6, 7, 0):
+                s = None
                 try:
-                    s.close()
-                except Exception:  # noqa: BLE001
-                    pass
+                    s = socket.socket(socket.AF_BLUETOOTH, socket.SOCK_STREAM, socket.BTPROTO_RFCOMM)
+                    s.bind((addr_any, ch))
+                    s.listen(4)
+                    srv = s
+                    addr, bound_ch = s.getsockname()
+                    self.bt_address = str(addr or "")
+                    self.bt_channel = int(bound_ch or ch)
+                    break
+                except Exception as e:  # noqa: BLE001
+                    self.bt_error = str(e)
+                    if s is not None:
+                        try:
+                            s.close()
+                        except Exception:  # noqa: BLE001
+                            pass
+            if srv is not None:
+                break
         if srv is None:
             return
         self.bt_sock = srv
         self.bt_available = True
         self.bt_error = ""
+        self.on_change()
         threading.Thread(target=self._bt_accept_loop, daemon=True).start()
 
     def _bt_accept_loop(self):

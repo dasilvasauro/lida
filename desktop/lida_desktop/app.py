@@ -235,7 +235,10 @@ class Window(QMainWindow):
         serve(self.http)
         self.sock = make_socket(self.hub)
         serve(self.sock)
-        self.p2p.start()
+        try:
+            self.p2p.start()
+        except Exception:  # noqa: BLE001
+            pass
 
         self._build_menus()
         self._build_tray()
@@ -719,7 +722,18 @@ def main(force_edition=None):
         png = paths.WEB_DIR / "icons" / ("essential-512x512.png" if paths.IS_ESSENTIAL else "pwa-512x512.png")
         icon = QIcon(str(ico if paths.IS_WINDOWS and ico.exists() else png))
     app.setWindowIcon(icon)
-    win = Window(app, background=args.background or args.widget, debug=args.debug, demo=args.demo)
+    try:
+        win = Window(app, background=args.background or args.widget, debug=args.debug, demo=args.demo)
+    except Exception as e:  # noqa: BLE001
+        import traceback
+
+        tb = traceback.format_exc()
+        try:
+            (paths.DATA_DIR / "crash.log").write_text(tb, encoding="utf-8")
+        except OSError:
+            pass
+        QMessageBox.critical(None, paths.APP_NAME, f"Erro ao iniciar o {paths.APP_NAME}:\n{e}\n\nDetalhes salvos em: {paths.DATA_DIR / 'crash.log'}")
+        sys.exit(1)
     if args.widget:
         QTimer.singleShot(1200, win.widget.open_popup)
     elif args.action:

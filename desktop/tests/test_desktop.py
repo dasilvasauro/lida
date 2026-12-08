@@ -162,6 +162,11 @@ class TestP2PManager(unittest.TestCase):
                 self.assertTrue(new_st["pairCode"].startswith("LIDA-P2P:"))
                 body = mgr.handle_message({"op": "ping", "token": old_tok}, "lan")
                 self.assertFalse(body["ok"])
+
+                # Garante que start()/stop() (HTTP + Bluetooth + watcher ADB) nunca derrubam a inicialização.
+                mgr.port = 0
+                mgr.start()
+                mgr.stop()
             finally:
                 p2p_mod.paths.P2P_FILE = old_file
 
