@@ -1,13 +1,17 @@
 // Estado de sessão compartilhado entre as telas.
 import { createStore } from './core/store.js';
-import { buildPersonal, buildShared, SHARED_WATCH } from './core/model.js';
-import { lsKey } from './edition.js';
+import { buildPersonal, buildShared, SHARED_WATCH, ESSENTIAL_WATCH } from './core/model.js';
+import { lsKey, isEssential } from './edition.js';
 
-export const personal = createStore({ name: 'pessoal' });
+export const personal = createStore(
+  isEssential()
+    ? { name: 'pessoal', watch: ESSENTIAL_WATCH, sameUserDevices: true, conflictWindow: 14 * 86400000 }
+    : { name: 'pessoal' },
+);
 export const shared = createStore({ name: 'compartilhado', watch: SHARED_WATCH });
 
 export const app = {
-  version: '3.0.0-alfa.31',
+  version: '3.0.0-alfa.32',
   demo: false, // modo demo: banco separado, sem nuvem, relógio ajustável
   mode: 'local', // 'local' | 'cloud'
   provider: null, // 'google' | 'microsoft' | null

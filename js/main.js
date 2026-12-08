@@ -243,6 +243,7 @@ function shell() {
         ${app.demo ? `<div class="testbar" data-demobar></div>` : ''}
         <header class="topbar"><h1><span class="title-row"><span data-title></span>${isEssential() ? '<span class="edition-tag topbar-tag">Essential</span>' : ''}</span><span class="sub" data-sub></span></h1>
           <button type="button" class="timer-chip" data-timer-chip hidden></button>
+          <button type="button" class="conflict-pill" data-conflicts hidden></button>
           <button type="button" class="p2p-pill" data-p2p hidden></button>
           <button type="button" class="icon-btn" data-search aria-label="Buscar (/)">${icon('search')}</button>
           <span class="sync-dot" data-dot hidden></span>
@@ -294,8 +295,81 @@ function shell() {
       if (r?.ok) toast(`Sincronizado via ${TRANSPORT_LABEL[r.transport] || r.transport}.`);
       else location.hash = 'ajustes';
     };
+
+    // Aviso discreto de conflitos no mesmo campo (só aparece quando dois aparelhos alteram o mesmo campo).
+    const cpill = $('[data-conflicts]');
+    const paintConflicts = (list = personal.conflicts()) => {
+      if (!cpill || !cpill.isConnected) return;
+      cpill.hidden = !list.length;
+      if (!list.length) return;
+      cpill.innerHTML = `${icon('info', 'sm')}<span>${list.length} ${list.length === 1 ? 'conflito' : 'conflitos'}</span>`;
+      cpill.title = 'O mesmo campo foi editado em dois aparelhos. Clique para comparar e escolher qual versão manter.';
+    };
+    personal.onConflicts(paintConflicts);
+    paintConflicts();
+    cpill.onclick = () => openConflictsSheet();
   }
   if (app.demo) demobar();
+}
+
+function fmtConflictVal(field, v) {
+  if (v == null || v === '') return '(vazio)';
+  if (field === 'status') {
+    const map = { backlog: 'Backlog', doing: 'Fazendo', review: 'Em análise', done: 'Concluído', rejected: 'Rejeitado' };
+    return map[v] || String(v);
+  }
+  return String(v);
+}
+
+function fmtConflictAt(ms) {
+  if (!ms) return '';
+  return new Date(ms).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+}
+
+function openConflictsSheet() {
+  let close;
+  const draw = (el) => {
+    const list = personal.conflicts();
+    if (!list.length) return close?.();
+    const box = el.querySelector('[data-cbox]');
+    if (!box) return;
+    box.innerHTML = `<p class="sheet-text muted">Estes campos foram editados nos dois aparelhos antes da sincronização. A versão mais recente já está ativa, mas você pode comparar e escolher qual manter.</p>
+      <div class="cf-list">${list
+        .map(
+          (c) => `<article class="cf-card">
+          <div class="cf-head"><b>${esc(c.title || 'Tarefa')}</b><span>Campo: ${esc(c.label)}</span></div>
+          <div class="cf-grid">
+            <div class="cf-side">
+              <small>Este aparelho${c.mineAt ? ` · ${esc(fmtConflictAt(c.mineAt))}` : ''}</small>
+              <div class="cf-val">${esc(fmtConflictVal(c.field, c.mine))}</div>
+              <button type="button" class="btn small ghost" data-cf-pick="${esc(c.cid)}" data-keep="1">Usar esta</button>
+            </div>
+            <div class="cf-side active">
+              <small>Outro aparelho (atual)${c.theirsAt ? ` · ${esc(fmtConflictAt(c.theirsAt))}` : ''}</small>
+              <div class="cf-val">${esc(fmtConflictVal(c.field, c.theirs))}</div>
+              <button type="button" class="btn small primary" data-cf-pick="${esc(c.cid)}" data-keep="0">Manter esta</button>
+            </div>
+          </div>
+        </article>`,
+        )
+        .join('')}</div>`;
+    box.querySelectorAll('[data-cf-pick]').forEach((b) => {
+      b.onclick = async () => {
+        const keepMine = b.dataset.keep === '1';
+        await personal.resolveConflict(b.dataset.cfPick, keepMine);
+        toast(keepMine ? 'Versão deste aparelho restaurada.' : 'Versão mais recente mantida.');
+        draw(el);
+      };
+    });
+  };
+  close = sheet({
+    title: 'Conflitos de edição',
+    wide: true,
+    body: '<div data-cbox></div>',
+    onMount(el) {
+      draw(el);
+    },
+  });
 }
 
 function newTask() {

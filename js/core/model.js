@@ -25,6 +25,12 @@ export const SHARED_WATCH = {
   project: { name: 'nome do projeto' },
 };
 
+// Campos vigiados no Lida Essential para aviso discreto quando o mesmo campo é editado em dois aparelhos.
+export const ESSENTIAL_WATCH = {
+  task: { title: 'título', notes: 'descrição', due: 'data', time: 'horário', priority: 'prioridade', status: 'status no quadro' },
+  project: { name: 'nome do projeto' },
+};
+
 /* ---------- Tarefas ---------- */
 export const PRIORITIES = [
   { id: 'P0', label: 'Prioridade 0', short: 'P0', name: 'Crítica', tone: 'p0' },

@@ -21,9 +21,14 @@ import { nowMs } from '../lib/clock.js';
 const CONFLICT_WINDOW = 60 * 60000;
 const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 const aad = (r) => `${r.id}|${r.u}|${r.del ? 1 : 0}`;
+const hlcNode = (u) => {
+  const s = String(u || '');
+  const i = s.lastIndexOf('-');
+  return i >= 0 ? s.slice(i + 1) : '';
+};
 
 // watch: { [tipo]: { campo: 'rótulo' } } — campos em que vale avisar sobre alteração sobreposta.
-export function createStore({ name = 'space', watch = {} } = {}) {
+export function createStore({ name = 'space', watch = {}, sameUserDevices = false, conflictWindow = CONFLICT_WINDOW } = {}) {
   let db = null;
   let key = null;
   let me = 'local';
@@ -112,11 +117,30 @@ export function createStore({ name = 'space', watch = {} } = {}) {
     const now = nowMs();
     for (const k of lost) {
       if (!w[k]) continue;
-      if (local.fb?.[k] !== me || remote.fb?.[k] === me) continue;
-      if ((remote.fp?.[k] ?? '') === (local.fv?.[k] ?? '')) continue; // a outra pessoa partiu do meu valor
-      if (now - hlcMs(local.fv?.[k]) > CONFLICT_WINDOW) continue;
+      if (sameUserDevices) {
+        const na = hlcNode(local.fv?.[k]);
+        const nb = hlcNode(remote.fv?.[k]);
+        if (!na || !nb || na === nb) continue;
+      } else if (local.fb?.[k] !== me || remote.fb?.[k] === me) {
+        continue;
+      }
+      if ((remote.fp?.[k] ?? '') === (local.fv?.[k] ?? '')) continue; // o outro aparelho partiu do meu valor
+      if (now - hlcMs(local.fv?.[k]) > conflictWindow) continue;
       pending = pending.filter((c) => !(c.id === local.id && c.field === k));
-      pending.push({ cid: uid(8), id: local.id, type: local.type, field: k, label: w[k], mine: local.data?.[k], theirs: remote.data?.[k], by: remote.fb?.[k], at: now });
+      pending.push({
+        cid: uid(8),
+        id: local.id,
+        type: local.type,
+        title: remote.data?.title || local.data?.title || remote.data?.name || local.data?.name || '',
+        field: k,
+        label: w[k],
+        mine: local.data?.[k],
+        theirs: remote.data?.[k],
+        mineAt: hlcMs(local.fv?.[k]),
+        theirsAt: hlcMs(remote.fv?.[k]),
+        by: remote.fb?.[k],
+        at: now,
+      });
     }
     if (pending.length) csubs.forEach((f) => f(pending));
   }

@@ -567,3 +567,43 @@ test('Quadro Kanban (Lida Essential): status, transições e exclusão de rejeit
   assert.equal(P().byId.get(id)?.done, undefined);
   assert.equal(taskOpen(P().byId.get(id)), false);
 });
+
+test('Conflito no mesmo campo entre aparelhos do mesmo usuário (sameUserDevices): detecta e permite escolher versão', async () => {
+  const { createStore } = await import('../js/core/store.js');
+  const { ESSENTIAL_WATCH } = await import('../js/core/model.js');
+  const { openDB } = await import('../js/lib/idb.js');
+  const { initHLC } = await import('../js/lib/hlc.js');
+  const ls = await import('../js/core/local-sync.js');
+
+  const dbA = await openDB('lida3-cf-test-a');
+  const dbB = await openDB('lida3-cf-test-b');
+  const storeA = createStore({ name: 'a', watch: ESSENTIAL_WATCH, sameUserDevices: true, conflictWindow: 14 * 86400000 });
+  const storeB = createStore({ name: 'b', watch: ESSENTIAL_WATCH, sameUserDevices: true, conflictWindow: 14 * 86400000 });
+  await storeA.open(dbA, 'cf', 'local');
+  await storeB.open(dbB, 'cf', 'local');
+
+  initHLC('devA');
+  await storeA.save('t1', { title: 'Original', notes: 'base' }, 'task');
+  await ls.mergeIncoming(ls.serializeRecords(storeA).records, storeB);
+
+  // Ambos editam o mesmo campo (title) offline, cada um com seu próprio device node HLC.
+  initHLC('devA');
+  await storeA.save('t1', { title: 'Título do PC' }, 'task');
+  initHLC('devB');
+  await storeB.save('t1', { title: 'Título do Celular' }, 'task');
+
+  // PC recebe a edição mais recente do Celular -> detecta 1 conflito em `title`.
+  initHLC('devA');
+  await ls.mergeIncoming(ls.serializeRecords(storeB).records, storeA);
+  assert.equal(storeA.get('t1')?.title, 'Título do Celular');
+  assert.equal(storeA.conflicts().length, 1);
+  const c = storeA.conflicts()[0];
+  assert.equal(c.field, 'title');
+  assert.equal(c.mine, 'Título do PC');
+  assert.equal(c.theirs, 'Título do Celular');
+
+  // Usuário escolhe restaurar a versão deste aparelho.
+  await storeA.resolveConflict(c.cid, true);
+  assert.equal(storeA.get('t1')?.title, 'Título do PC');
+  assert.equal(storeA.conflicts().length, 0);
+});
