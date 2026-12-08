@@ -1,6 +1,6 @@
 {
   "name": "lida",
-  "version": "3.0.0-alfa.30",
+  "version": "3.0.0-alfa.31",
   "private": true,
   "type": "module",
   "description": "Tarefas e hábitos (Lida e Lida Essential). Web (PWA), Android (Capacitor), Windows e Linux (PySide6).",

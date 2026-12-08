@@ -24,6 +24,8 @@ from . import VERSION, paths
 REPO = "dasilvasauro/lida"
 RELEASES_URL = f"https://api.github.com/repos/{REPO}/releases?per_page=12"
 WIN_ASSET = "Lida-Essential-Windows.zip"
+UPDATER_DIR_NAME = "Lida-Essential-Windows_updater"
+UPDATER_ZIP_NAME = "Lida-Essential-Windows_updater.zip"
 _STAGE_RANK = {"dev": 0, "alpha": 1, "alfa": 1, "beta": 2, "rc": 3, "": 4}
 _VER_RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)(?:-([a-zA-Z]+)[.-]?(\d+))?")
 
@@ -139,7 +141,7 @@ def _prepare_work_dir(install_dir):
     """Cria a pasta de download do update dentro do próprio diretório de instalação
     (ou em %LOCALAPPDATA%/LidaEssential/updates se a pasta for somente leitura),
     para que o pacote permaneça acessível caso a instalação falhe."""
-    candidates = [Path(install_dir) / "update-baixado", paths.DATA_DIR / "updates" / "update-baixado"]
+    candidates = [Path(install_dir) / UPDATER_DIR_NAME, paths.DATA_DIR / "updates" / UPDATER_DIR_NAME]
     for cand in candidates:
         try:
             if cand.exists():
@@ -225,7 +227,7 @@ def apply_windows_update(asset_url, on_quit=None, timeout=180):
         work_dir = _prepare_work_dir(install_dir)
     except OSError as e:
         return {"ok": False, "error": str(e)}
-    zip_path = work_dir / WIN_ASSET
+    zip_path = work_dir / UPDATER_ZIP_NAME
     stage_dir = work_dir / "stage"
 
     try:
@@ -257,7 +259,12 @@ def apply_windows_update(asset_url, on_quit=None, timeout=180):
             close_fds=True,
         )
     except Exception as e:  # noqa: BLE001
-        return {"ok": False, "error": f"Falha ao baixar/preparar atualização ({e}). Pasta preservada em: {work_dir}"}
+        if paths.IS_WINDOWS and hasattr(os, "startfile") and work_dir.exists():
+            try:
+                os.startfile(str(work_dir))
+            except OSError:
+                pass
+        return {"ok": False, "error": f"Falha ao executar atualização automática ({e}). O pacote {UPDATER_ZIP_NAME} foi mantido em: {work_dir}"}
 
     if on_quit:
         on_quit()

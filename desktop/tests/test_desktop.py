@@ -192,7 +192,10 @@ class TestUpdater(unittest.TestCase):
         asset = updater.find_windows_asset(rel)
         self.assertEqual(asset["name"], "Lida-Essential-Windows.zip")
 
-        ps1 = updater.build_windows_update_script(1234, r"C:\Apps\LidaEssential\update-baixado\stage", r"C:\Apps\LidaEssential", "LidaEssential.exe", r"C:\Apps\LidaEssential\update-baixado")
+        self.assertEqual(updater.UPDATER_ZIP_NAME, "Lida-Essential-Windows_updater.zip")
+        self.assertEqual(updater.UPDATER_DIR_NAME, "Lida-Essential-Windows_updater")
+
+        ps1 = updater.build_windows_update_script(1234, r"C:\Apps\LidaEssential\Lida-Essential-Windows_updater\stage", r"C:\Apps\LidaEssential", "LidaEssential.exe", r"C:\Apps\LidaEssential\Lida-Essential-Windows_updater")
         self.assertIn("$targetPid = 1234", ps1)
         self.assertIn("robocopy.exe", ps1)
         self.assertIn("QtWebEngineProcess", ps1)
