@@ -493,21 +493,21 @@ test('Sincronização direta (local-sync): pareamento, merge por campo offline e
   const dbB = await openDB('lida3-p2p-test-b');
   const storeA = createStore({ name: 'a' });
   const storeB = createStore({ name: 'b' });
-  await storeA.open(dbA, 'p2p', 'pc-a');
-  await storeB.open(dbB, 'p2p', 'cel-b');
+  await storeA.init(dbA, key);
+  await storeB.init(dbB, key);
 
   // Estado inicial compartilhado (t1 e t2 existem nos dois aparelhos).
-  await storeA.save('t1', { title: 'Relatório', notes: '', priority: 'P2' }, 'task');
-  await storeA.save('t2', { title: 'Apagar depois', priority: 'P3' }, 'task');
+  await storeA.save('task', { title: 'Relatório', notes: '', priority: 'P2' }, 't1');
+  await storeA.save('task', { title: 'Apagar depois', priority: 'P3' }, 't2');
   await ls.mergeIncoming(ls.serializeRecords(storeA).records, storeB);
   assert.equal(storeB.get('t1')?.title, 'Relatório');
   assert.equal(storeB.get('t2')?.title, 'Apagar depois');
 
   // Offline: A muda o título de t1 e exclui t2 (tombstone); B muda as notas de t1 e cria t3.
-  await storeA.save('t1', { title: 'Relatório final' }, 'task');
+  await storeA.patch('t1', { title: 'Relatório final' });
   await storeA.remove('t2');
-  await storeB.save('t1', { notes: 'Enviar sexta' }, 'task');
-  await storeB.save('t3', { title: 'Tarefa do celular', priority: 'P1' }, 'task');
+  await storeB.patch('t1', { notes: 'Enviar sexta' });
+  await storeB.save('task', { title: 'Tarefa do celular', priority: 'P1' }, 't3');
 
   // Reconexão: troca bidirecional de deltas (incluindo tombstones).
   const snapA = ls.serializeRecords(storeA);
@@ -579,18 +579,18 @@ test('Conflito no mesmo campo entre aparelhos do mesmo usuário (sameUserDevices
   const dbB = await openDB('lida3-cf-test-b');
   const storeA = createStore({ name: 'a', watch: ESSENTIAL_WATCH, sameUserDevices: true, conflictWindow: 14 * 86400000 });
   const storeB = createStore({ name: 'b', watch: ESSENTIAL_WATCH, sameUserDevices: true, conflictWindow: 14 * 86400000 });
-  await storeA.open(dbA, 'cf', 'local');
-  await storeB.open(dbB, 'cf', 'local');
+  await storeA.init(dbA, key);
+  await storeB.init(dbB, key);
 
   initHLC('devA');
-  await storeA.save('t1', { title: 'Original', notes: 'base' }, 'task');
+  await storeA.save('task', { title: 'Original', notes: 'base' }, 't1');
   await ls.mergeIncoming(ls.serializeRecords(storeA).records, storeB);
 
   // Ambos editam o mesmo campo (title) offline, cada um com seu próprio device node HLC.
   initHLC('devA');
-  await storeA.save('t1', { title: 'Título do PC' }, 'task');
+  await storeA.patch('t1', { title: 'Título do PC' });
   initHLC('devB');
-  await storeB.save('t1', { title: 'Título do Celular' }, 'task');
+  await storeB.patch('t1', { title: 'Título do Celular' });
 
   // PC recebe a edição mais recente do Celular -> detecta 1 conflito em `title`.
   initHLC('devA');

@@ -23,7 +23,7 @@ const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 const aad = (r) => `${r.id}|${r.u}|${r.del ? 1 : 0}`;
 const hlcNode = (u) => {
   const s = String(u || '');
-  const i = s.lastIndexOf('-');
+  const i = s.lastIndexOf(':');
   return i >= 0 ? s.slice(i + 1) : '';
 };
 
