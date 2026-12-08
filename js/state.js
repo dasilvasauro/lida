@@ -11,7 +11,7 @@ export const personal = createStore(
 export const shared = createStore({ name: 'compartilhado', watch: SHARED_WATCH });
 
 export const app = {
-  version: '3.0.0-alfa.32',
+  version: '3.0.0-alfa.33',
   demo: false, // modo demo: banco separado, sem nuvem, relógio ajustável
   mode: 'local', // 'local' | 'cloud'
   provider: null, // 'google' | 'microsoft' | null

@@ -134,9 +134,11 @@ export function initTips() {
 
 /* ---------- Painel (bottom sheet no celular, diálogo no computador) ---------- */
 const stack = [];
-document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && stack.length) stack[stack.length - 1]();
-});
+if (typeof document !== 'undefined') {
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && stack.length) stack[stack.length - 1]();
+  });
+}
 
 export function sheet({ title, body, onMount, onClose, wide = false }) {
   const wrap = document.createElement('div');
