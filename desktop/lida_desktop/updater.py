@@ -11,9 +11,9 @@ No Windows (executável empacotado com PyInstaller):
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
-import tempfile
 import urllib.error
 import urllib.request
 import zipfile
@@ -135,8 +135,28 @@ def _ps_quote(s):
     return "'" + str(s).replace("'", "''") + "'"
 
 
+def _prepare_work_dir(install_dir):
+    """Cria a pasta de download do update dentro do próprio diretório de instalação
+    (ou em %LOCALAPPDATA%/LidaEssential/updates se a pasta for somente leitura),
+    para que o pacote permaneça acessível caso a instalação falhe."""
+    candidates = [Path(install_dir) / "update-baixado", paths.DATA_DIR / "updates" / "update-baixado"]
+    for cand in candidates:
+        try:
+            if cand.exists():
+                shutil.rmtree(cand, ignore_errors=True)
+            cand.mkdir(parents=True, exist_ok=True)
+            probe = cand / ".write-test"
+            probe.write_text("ok", encoding="utf-8")
+            probe.unlink(missing_ok=True)
+            return cand
+        except OSError:
+            continue
+    raise OSError("Sem permissão de escrita na pasta do aplicativo nem em AppData.")
+
+
 def build_windows_update_script(pid, stage_dir, install_dir, exe_name, work_dir):
-    """Gera o script PowerShell que espera o app fechar, substitui os binários e reabre o Lida Essential."""
+    """Gera o script PowerShell que espera o app (e QtWebEngineProcess) fechar, substitui os binários
+    e reabre o Lida Essential. Em caso de falha, preserva `work_dir` com o pacote baixado e grava log."""
     return "\r\n".join(
         [
             "$ErrorActionPreference = 'Stop'",
@@ -145,6 +165,7 @@ def build_windows_update_script(pid, stage_dir, install_dir, exe_name, work_dir)
             f"$installDir = {_ps_quote(install_dir)}",
             f"$exeName = {_ps_quote(exe_name)}",
             f"$workDir = {_ps_quote(work_dir)}",
+            "$logFile = Join-Path $workDir 'erro-atualizacao.txt'",
             "$deadline = (Get-Date).AddSeconds(25)",
             "while ((Get-Date) -lt $deadline) {",
             "  if (-not (Get-Process -Id $targetPid -ErrorAction SilentlyContinue)) { break }",
@@ -154,23 +175,37 @@ def build_windows_update_script(pid, stage_dir, install_dir, exe_name, work_dir)
             "  Stop-Process -Id $targetPid -Force -ErrorAction SilentlyContinue",
             "  Start-Sleep -Milliseconds 800",
             "}",
+            "# Encerra processos filhos QtWebEngineProcess desta instalação que ainda seguram DLLs.",
+            "try {",
+            "  Get-Process -Name 'QtWebEngineProcess' -ErrorAction SilentlyContinue | Where-Object {",
+            "    $_.Path -and $_.Path.StartsWith($installDir, [System.StringComparison]::OrdinalIgnoreCase)",
+            "  } | Stop-Process -Force -ErrorAction SilentlyContinue",
+            "} catch {}",
+            "Start-Sleep -Milliseconds 900",
             "$copied = $false",
-            "for ($i = 0; $i -lt 8; $i++) {",
+            "$lastErr = ''",
+            "for ($i = 0; $i -lt 6; $i++) {",
             "  try {",
-            "    Get-ChildItem -LiteralPath $stageDir -Force | ForEach-Object {",
-            "      Copy-Item -LiteralPath $_.FullName -Destination $installDir -Recurse -Force",
+            "    $rc = (Start-Process -FilePath 'robocopy.exe' -ArgumentList @($stageDir, $installDir, '/E', '/IS', '/IT', '/R:3', '/W:1', '/NFL', '/NDL', '/NJH', '/NJS') -Wait -PassThru -WindowStyle Hidden).ExitCode",
+            "    if ($rc -ge 0 -and $rc -le 7) {",
+            "      $copied = $true",
+            "      break",
             "    }",
-            "    $copied = $true",
-            "    break",
+            "    $lastErr = \"robocopy retornou codigo $rc\"",
             "  } catch {",
-            "    Start-Sleep -Milliseconds 600",
+            "    $lastErr = $_.Exception.Message",
             "  }",
+            "  Start-Sleep -Milliseconds 1000",
             "}",
             "if ($copied) {",
             "  Start-Process -FilePath (Join-Path $installDir $exeName) -WorkingDirectory $installDir",
+            "  Start-Sleep -Seconds 2",
+            "  Remove-Item -LiteralPath $workDir -Recurse -Force -ErrorAction SilentlyContinue",
+            "} else {",
+            "  $msg = \"Falha ao instalar a atualizacao em $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss').`r`nMotivo: $lastErr`r`n`r`nOs arquivos baixados foram preservados nesta pasta ($workDir).`r`nFeche o Lida Essential completamente e copie o conteudo de 'stage' por cima de $installDir.\"",
+            "  Set-Content -LiteralPath $logFile -Value $msg -Encoding UTF8 -ErrorAction SilentlyContinue",
+            "  Start-Process -FilePath 'explorer.exe' -ArgumentList $workDir -ErrorAction SilentlyContinue",
             "}",
-            "Start-Sleep -Seconds 2",
-            "Remove-Item -LiteralPath $workDir -Recurse -Force -ErrorAction SilentlyContinue",
             "",
         ]
     )
@@ -186,7 +221,10 @@ def apply_windows_update(asset_url, on_quit=None, timeout=180):
     exe_path = Path(sys.executable).resolve()
     install_dir = exe_path.parent
     exe_name = exe_path.name
-    work_dir = Path(tempfile.mkdtemp(prefix="lida-essential-update-"))
+    try:
+        work_dir = _prepare_work_dir(install_dir)
+    except OSError as e:
+        return {"ok": False, "error": str(e)}
     zip_path = work_dir / WIN_ASSET
     stage_dir = work_dir / "stage"
 
@@ -201,7 +239,7 @@ def apply_windows_update(asset_url, on_quit=None, timeout=180):
         _safe_extract(zip_path, stage_dir)
         root = _resolve_stage_root(stage_dir, exe_name)
         if not root:
-            return {"ok": False, "error": f"O pacote baixado não contém {exe_name}."}
+            return {"ok": False, "error": f"O pacote baixado não contém {exe_name}. Os arquivos foram mantidos em {work_dir}."}
 
         ps1_path = work_dir / "apply-update.ps1"
         ps1_path.write_text(
@@ -219,8 +257,8 @@ def apply_windows_update(asset_url, on_quit=None, timeout=180):
             close_fds=True,
         )
     except Exception as e:  # noqa: BLE001
-        return {"ok": False, "error": f"Falha ao baixar/preparar atualização: {e}"}
+        return {"ok": False, "error": f"Falha ao baixar/preparar atualização ({e}). Pasta preservada em: {work_dir}"}
 
     if on_quit:
         on_quit()
-    return {"ok": True, "installing": True}
+    return {"ok": True, "installing": True, "workDir": str(work_dir)}

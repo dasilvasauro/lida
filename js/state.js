@@ -7,7 +7,7 @@ export const personal = createStore({ name: 'pessoal' });
 export const shared = createStore({ name: 'compartilhado', watch: SHARED_WATCH });
 
 export const app = {
-  version: '3.0.0-alfa.29',
+  version: '3.0.0-alfa.30',
   demo: false, // modo demo: banco separado, sem nuvem, relógio ajustável
   mode: 'local', // 'local' | 'cloud'
   provider: null, // 'google' | 'microsoft' | null
