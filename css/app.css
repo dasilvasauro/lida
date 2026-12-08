@@ -1640,6 +1640,21 @@ button.chip:hover { color: var(--text); border-color: color-mix(in srgb, var(--a
   color: #11151c;
 }
 .p2p-qr svg { width: 100%; height: auto; display: block; }
+.upd-notes {
+  margin: .4rem 0 .8rem;
+  padding: .7rem .85rem;
+  max-height: 11rem;
+  overflow: auto;
+  border-radius: var(--r-s);
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--muted);
+  font-family: inherit;
+  font-size: .82rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }

@@ -75,6 +75,16 @@ export async function p2pHostRotate() {
   return post('p2p-rotate', {});
 }
 
+export async function desktopUpdateCheck() {
+  if (!isDesktop()) return { ok: false, error: 'Disponível apenas no app desktop.' };
+  return post('update-check', {});
+}
+
+export async function desktopUpdateApply(assetUrl) {
+  if (!isDesktop()) return { ok: false, error: 'Disponível apenas no app desktop.' };
+  return post('update-apply', { assetUrl });
+}
+
 /* ---------- Conversões para a CLI e os widgets ---------- */
 const projName = (S, id) => (id ? S.byId.get(id)?.name || null : null);
 const taskOut = (S, t) => ({

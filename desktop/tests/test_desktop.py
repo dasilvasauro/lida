@@ -166,5 +166,37 @@ class TestP2PManager(unittest.TestCase):
                 p2p_mod.paths.P2P_FILE = old_file
 
 
+class TestUpdater(unittest.TestCase):
+    def test_version_compare_and_script(self):
+        from lida_desktop import updater
+
+        self.assertTrue(updater.is_newer("3.0.0-alfa.28", "3.0.0-alfa.27"))
+        self.assertFalse(updater.is_newer("3.0.0-alfa.27", "3.0.0-alfa.27"))
+        self.assertTrue(updater.is_newer("3.0.0", "3.0.0-alfa.99"))
+
+        rel = updater.select_latest_release(
+            [
+                {"tag_name": "v3.0.0-alfa.26", "draft": False, "assets": []},
+                {"tag_name": "v3.0.0-alfa.30", "draft": True, "assets": []},
+                {
+                    "tag_name": "v3.0.0-alfa.28",
+                    "draft": False,
+                    "assets": [
+                        {"name": "Lida-Windows.zip", "browser_download_url": "https://github.com/std.zip"},
+                        {"name": "Lida-Essential-Windows.zip", "browser_download_url": "https://github.com/ess.zip"},
+                    ],
+                },
+            ]
+        )
+        self.assertEqual(rel["tag_name"], "v3.0.0-alfa.28")
+        asset = updater.find_windows_asset(rel)
+        self.assertEqual(asset["name"], "Lida-Essential-Windows.zip")
+
+        ps1 = updater.build_windows_update_script(1234, r"C:\Temp\stage", r"C:\Apps\LidaEssential", "LidaEssential.exe", r"C:\Temp\work")
+        self.assertIn("$targetPid = 1234", ps1)
+        self.assertIn("Copy-Item", ps1)
+        self.assertIn("Start-Process", ps1)
+
+
 if __name__ == "__main__":
     unittest.main()

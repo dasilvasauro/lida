@@ -26,6 +26,7 @@ import {
   TRANSPORT_LABEL,
   onLocalSync,
 } from '../core/local-sync.js';
+import { checkEssentialUpdate, applyEssentialUpdate } from '../core/updater.js';
 import { avatar } from './common.js';
 import { MODUS, useItemEvent, THEME_PRICES } from '../core/game.js';
 import { WD_LETTER, WD_SHORT } from '../lib/util.js';
@@ -166,6 +167,7 @@ export const settingsView = {
 
       <section class="set-group"><h2>Sobre</h2><div class="set-list">
         <div class="set-row"><span class="grow">${esc(appName())}<small>Versão ${esc(app.version)}${isNative() ? ' · Android' : isDesktop() ? ' · Desktop' : ''}</small></span><span class="val">${fmtInt(personal.stats().live)} registros</span></div>
+        ${essential ? `<button type="button" class="set-row" data-check-update>${icon('download')}<span class="grow">Verificar atualizações<small data-upd-note>Consulta novas versões do Lida Essential no GitHub</small></span>${icon('right', 'sm')}</button>` : ''}
         ${app.demo ? `<button type="button" class="set-row" data-demo>${icon('flask')}<span class="grow">Sair do modo demo<small>Volta para a tela inicial. Os dados de exemplo continuam guardados.</small></span></button>` : ''}
         ${!app.demo ? `<button type="button" class="set-row danger-text" data-exit>${icon(app.mode === 'cloud' ? 'logout' : 'lock')}<span class="grow">${app.mode === 'cloud' ? 'Sair da conta' : 'Bloquear agora'}</span></button>` : ''}
       </div></section>`;
@@ -355,6 +357,7 @@ function bind(el, S) {
   el.querySelector('[data-reqpass]')?.addEventListener('change', (e) => app.actions.setRequirePass(e.target.checked));
   el.querySelector('[data-pass]')?.addEventListener('click', () => app.actions.changePass());
   el.querySelector('[data-demo]')?.addEventListener('click', () => app.actions.toggleDemo());
+  el.querySelector('[data-check-update]')?.addEventListener('click', () => runEssentialUpdateCheck(el));
   el.querySelector('[data-exit]')?.addEventListener('click', async () => {
     if (app.mode !== 'cloud') return app.actions.lock();
     if (await confirmDialog('Sair da conta neste aparelho? Os dados locais são apagados daqui, mas continuam salvos na nuvem.', { ok: 'Sair', danger: true, title: 'Sair da conta' })) app.actions.signOut();
@@ -584,4 +587,78 @@ async function permRow(el) {
     row.innerHTML = `${icon('info')}<span class="grow">Horário aproximado<small>Sem a permissão "Alarmes e lembretes", o Android pode atrasar os lembretes em alguns minutos.</small></span><button type="button" class="btn small" data-exact>Permitir</button>`;
     row.querySelector('[data-exact]').onclick = () => notify.openExactAlarmSettings();
   }
+}
+
+async function runEssentialUpdateCheck(el) {
+  const note = el.querySelector('[data-upd-note]');
+  if (note) note.textContent = 'Verificando novas versões…';
+  const r = await checkEssentialUpdate();
+  if (!r?.ok) {
+    if (note) note.textContent = r?.error || 'Falha ao verificar atualizações.';
+    return toast(r?.error || 'Não foi possível verificar atualizações agora.');
+  }
+  if (!r.hasUpdate) {
+    if (note) note.textContent = `Você já está na versão mais recente (${r.current || app.version}).`;
+    return toast('Você já está na versão mais recente do Lida Essential.');
+  }
+  if (note) note.textContent = `Nova versão disponível: ${r.latest}`;
+  openUpdateSheet(r);
+}
+
+function openUpdateSheet(info) {
+  const sizeMb = info.assetSize ? ` (${(info.assetSize / (1024 * 1024)).toFixed(1)} MB)` : '';
+  const isWinAuto = info.platform === 'windows' && info.canInstall;
+  const isApk = info.platform === 'android' && info.assetUrl;
+  const isWeb = info.platform === 'web';
+  const primaryLabel = isWinAuto
+    ? `Baixar e instalar${sizeMb}`
+    : isApk
+      ? `Baixar APK${sizeMb}`
+      : isWeb
+        ? 'Atualizar agora'
+        : 'Abrir página da versão';
+  const hint = isWinAuto
+    ? 'O Lida Essential vai baixar o pacote, fechar automaticamente, substituir os arquivos e reabrir já atualizado. Seus dados continuam intactos.'
+    : isApk
+      ? 'O novo APK será baixado para instalar por cima do atual sem perder nenhum dado.'
+      : isWeb
+        ? 'Recarrega o aplicativo com a nova versão em cache.'
+        : 'Baixe a nova versão na página oficial da Release no GitHub.';
+
+  sheet({
+    title: `Nova versão ${info.latest}`,
+    body: `<p class="sheet-text">Versão atual: <b>${esc(info.current || app.version)}</b> → Nova: <b>${esc(info.latest)}</b></p>
+      <p class="sheet-text muted" data-upd-status>${esc(hint)}</p>
+      ${info.notes ? `<pre class="upd-notes">${esc(info.notes)}</pre>` : ''}
+      <div class="sheet-actions">
+        <button type="button" class="btn ghost" data-no>Depois</button>
+        <button type="button" class="btn primary" data-go>${icon('download')}${esc(primaryLabel)}</button>
+      </div>`,
+    onMount(el, close) {
+      el.querySelector('[data-no]').onclick = close;
+      const btn = el.querySelector('[data-go]');
+      const st = el.querySelector('[data-upd-status]');
+      btn.onclick = async () => {
+        btn.disabled = true;
+        if (isWinAuto) {
+          btn.textContent = 'Baixando e preparando…';
+          if (st) st.textContent = 'Baixando pacote de atualização do GitHub. Aguarde — o aplicativo vai reiniciar sozinho.';
+        }
+        const res = await applyEssentialUpdate(info);
+        if (!res?.ok) {
+          btn.disabled = false;
+          btn.textContent = primaryLabel;
+          if (st) st.textContent = res?.error || 'Não foi possível aplicar a atualização.';
+          return toast(res?.error || 'Falha ao atualizar.');
+        }
+        if (res.installing) {
+          if (st) st.textContent = 'Atualização pronta! Fechando o Lida Essential para instalar e reabrir…';
+          toast('Instalando atualização… o Lida Essential vai reiniciar em instantes.');
+        } else if (res.opened) {
+          close();
+          toast(isApk ? 'Download do novo APK iniciado.' : 'Página da nova versão aberta.');
+        }
+      };
+    },
+  });
 }

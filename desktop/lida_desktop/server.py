@@ -81,7 +81,7 @@ class Hub:
         self.on_state(data)
 
 
-def make_http(hub, token, google_login, ms_login=None, ms_refresh=None, on_shortcut=None, p2p=None):
+def make_http(hub, token, google_login, ms_login=None, ms_refresh=None, on_shortcut=None, p2p=None, on_update_check=None, on_update_apply=None):
     web = paths.WEB_DIR.resolve()
     root_doc = "/essential.html" if paths.IS_ESSENTIAL and (web / "essential.html").is_file() else "/index.html"
 
@@ -159,6 +159,16 @@ def make_http(hub, token, google_login, ms_login=None, ms_refresh=None, on_short
                 out = p2p.status()
             elif route == "p2p-rotate" and p2p:
                 out = p2p.rotate_token()
+            elif route == "update-check" and on_update_check:
+                try:
+                    out = on_update_check()
+                except Exception as e:  # noqa: BLE001
+                    out = {"ok": False, "error": str(e)}
+            elif route == "update-apply" and on_update_apply:
+                try:
+                    out = on_update_apply(data)
+                except Exception as e:  # noqa: BLE001
+                    out = {"ok": False, "error": str(e)}
             else:
                 return self._send(404, b"{}")
             self._send(200, json.dumps(out).encode("utf-8"))

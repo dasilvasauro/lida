@@ -20,7 +20,7 @@ import secrets
 import sys
 import threading
 
-from . import APP_ID, ESSENTIAL_APP_ID, VERSION, ipc, paths
+from . import APP_ID, ESSENTIAL_APP_ID, VERSION, ipc, paths, updater
 from .server import Hub, make_http, make_socket, mark_stopped, serve
 
 # Com a janela escondida na bandeja, o Chromium segura os temporizadores (lembretes, Pomodoro).
@@ -226,6 +226,8 @@ class Window(QMainWindow):
                 ms_refresh=self._microsoft_refresh,
                 on_shortcut=self._shortcut_from_web,
                 p2p=self.p2p,
+                on_update_check=updater.check_update if self.essential else None,
+                on_update_apply=self._apply_update if self.essential else None,
             )
         except OSError as e:
             QMessageBox.critical(None, self.app_name, f"A porta {paths.PORT} já está em uso ({e}). Feche o outro programa ou defina LIDA_PORT.")
@@ -381,6 +383,10 @@ class Window(QMainWindow):
         else:
             event.accept()
             self.quit()
+
+    def _apply_update(self, data):
+        url = (data or {}).get("assetUrl") or ""
+        return updater.apply_windows_update(url, on_quit=lambda: threading.Timer(0.45, self.bridge.quit.emit).start())
 
     def quit(self):
         self.settings.setValue("geometry", self.saveGeometry())

@@ -522,3 +522,26 @@ test('Sincronização direta (local-sync): pareamento, merge por campo offline e
     assert.equal(s.get('t3')?.title, 'Tarefa do celular');
   }
 });
+
+test('Updater (Lida Essential): comparação de versões, seleção de release e detecção de APK', async () => {
+  const upd = await import('../js/core/updater.js');
+  assert.equal(upd.isNewerVersion('3.0.0-alfa.28', '3.0.0-alfa.27'), true);
+  assert.equal(upd.isNewerVersion('3.0.0-alfa.27', '3.0.0-alfa.27'), false);
+  assert.equal(upd.isNewerVersion('3.0.0', '3.0.0-alfa.99'), true);
+  assert.equal(upd.isNewerVersion('3.0.0-beta.1', '3.0.0-alfa.50'), true);
+
+  const rel = upd.selectLatestRelease([
+    { tag_name: 'v3.0.0-alfa.25', draft: false, assets: [] },
+    { tag_name: 'v3.0.0-alfa.29', draft: true, assets: [] },
+    {
+      tag_name: 'v3.0.0-alfa.28',
+      draft: false,
+      assets: [
+        { name: 'Lida-v3.0.0-alfa.28.apk', browser_download_url: 'https://github.com/a.apk' },
+        { name: 'Lida-Essential-v3.0.0-alfa.28.apk', browser_download_url: 'https://github.com/e.apk' },
+      ],
+    },
+  ]);
+  assert.equal(rel?.tag_name, 'v3.0.0-alfa.28');
+  assert.equal(upd.findEssentialApk(rel)?.name, 'Lida-Essential-v3.0.0-alfa.28.apk');
+});
