@@ -1296,10 +1296,10 @@ button.chip:hover { color: var(--text); border-color: color-mix(in srgb, var(--a
 .sum-mood .mood-strip { display: inline-flex; }
 .sum-list h3 { font-size: .8667rem; color: var(--muted); margin: 0 0 .4rem; }
 .sum-list ul { list-style: none; margin: 0; padding: 0; display: grid; gap: .2667rem; }
-.sum-list li { display: flex; align-items: center; gap: .5333rem; font-size: .9333rem; }
-.sum-list li .ic { color: var(--pos); flex: none; }
+.sum-list li { display: flex; align-items: flex-start; gap: .5333rem; font-size: .9333rem; }
+.sum-list li .ic { color: var(--pos); flex: none; margin-top: .2rem; }
 .sum-list.neg li .ic { color: var(--neg); }
-.sum-list li span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sum-list li span { min-width: 0; overflow-wrap: anywhere; }
 .sum-list .more { color: var(--muted); font-size: .8667rem; padding-left: 1.6rem; }
 .past small { font-size: .7667rem; color: var(--muted); font-weight: 700; text-transform: capitalize; }
 .past b { font-size: 1rem; }

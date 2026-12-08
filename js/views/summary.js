@@ -58,7 +58,8 @@ export function showDaySummary(day = addDays(today(), -1)) {
   const mood = MOODS.find((m) => m.id === S.moodByDate.get(day));
   const g = ipl.score != null ? grade(ipl.score) : null;
   const tip = partsTip(ipl.parts);
-  const best = [...done].sort((a, b) => (a.priority || 'P9').localeCompare(b.priority || 'P9')).slice(0, 4);
+  const doneSorted = [...done].sort((a, b) => (a.priority || 'P9').localeCompare(b.priority || 'P9') || (a.doneAt || 0) - (b.doneAt || 0));
+  const failedSorted = [...failed].sort((a, b) => (a.priority || 'P9').localeCompare(b.priority || 'P9'));
 
   sheet({
     title: live ? 'Seu dia até agora' : day === addDays(today(), -1) ? 'Resumo de ontem' : 'Resumo do dia',
@@ -78,8 +79,8 @@ export function showDaySummary(day = addDays(today(), -1)) {
         ${tile('Foco', focusSec ? fmtFocus(focusSec) : '–')}
       </div>
       ${mood ? `<p class="sum-mood"><span class="mood-strip"><span class="mo-${mood.id}">${face(mood.id, 22)}</span></span> Humor: <b>${esc(mood.name)}</b></p>` : ''}
-      ${best.length ? `<div class="sum-list"><h3>Concluídas</h3><ul>${best.map((t) => `<li>${icon('check', 'sm')}<span>${esc(t.title)}</span></li>`).join('')}${done.length > best.length ? `<li class="more">e mais ${done.length - best.length}</li>` : ''}</ul></div>` : ''}
-      ${failed.length ? `<div class="sum-list neg"><h3>Venceram</h3><ul>${failed.slice(0, 4).map((t) => `<li>${icon('x', 'sm')}<span>${esc(t.title)}</span></li>`).join('')}${failed.length > 4 ? `<li class="more">e mais ${failed.length - 4}</li>` : ''}</ul></div>` : ''}
+      ${doneSorted.length ? `<div class="sum-list"><h3>Concluídas (${fmtInt(doneSorted.length)})</h3><ul>${doneSorted.map((t) => `<li>${icon('check', 'sm')}<span>${esc(t.title)}</span></li>`).join('')}</ul></div>` : ''}
+      ${failedSorted.length ? `<div class="sum-list neg"><h3>Venceram (${fmtInt(failedSorted.length)})</h3><ul>${failedSorted.map((t) => `<li>${icon('x', 'sm')}<span>${esc(t.title)}</span></li>`).join('')}</ul></div>` : ''}
       <div class="sheet-actions"><button type="button" class="btn primary" data-close-sum>${live ? 'Fechar' : 'Bora para hoje'}</button></div>
     </div>`,
     onMount(el, close) {
