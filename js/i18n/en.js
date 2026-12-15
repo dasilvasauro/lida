@@ -1729,6 +1729,8 @@ export default {
   "Ciclo de {0} minutos concluído. A pausa já começou.": "{0}-minute cycle done. The break has already started.",
   "Pomodoro automático": "Automatic Pomodoro",
   "A pausa começa quando o foco acaba, e o foco, quando a pausa acaba": "The break starts when focus ends, and focus starts when the break ends",
+  "Pular ocorrência": "Skip occurrence",
+  "Ocorrência pulada · próxima em {0}.": "Occurrence skipped · next on {0}.",
   // linhas soltas (placeholder de várias linhas, textos montados em partes)
   "Feito é melhor que perfeito.": "Done is better than perfect.",
   "Descansar também é produtivo.": "Resting is productive too.",

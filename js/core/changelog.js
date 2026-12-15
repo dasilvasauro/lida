@@ -4,6 +4,29 @@
 // en/es (opcional): { title, items: [textos na mesma ordem] } para quem usa o app em inglês ou espanhol.
 export const CHANGELOG = [
   {
+    v: '3.0.0-alfa.37',
+    date: '2026-12-15',
+    title: 'Tarefas repetidas sem duplicatas',
+    items: [
+      ['correcao', 'Tarefas repetidas atrasadas não duplicam mais quando você fica dias sem abrir o app: mantém-se uma única ocorrência aberta e, ao concluir, a próxima já cai na próxima data futura da série.'],
+      ['novo', 'Pular ocorrência: abra uma tarefa repetida e toque em Pular ocorrência para avançar direto para a próxima data sem marcar como concluída.'],
+    ],
+    en: {
+      title: 'Recurring tasks without duplicates',
+      items: [
+        'Overdue recurring tasks no longer duplicate when you step away from the app for a few days: only a single open occurrence stays active, and completing it advances straight to the next future date in the series.',
+        'Skip occurrence: open a recurring task and tap Skip occurrence to move it straight to its next scheduled date without marking it done.',
+      ],
+    },
+    es: {
+      title: 'Tareas repetidas sin duplicados',
+      items: [
+        'Las tareas repetidas atrasadas ya no se duplican cuando pasas días sin abrir la app: queda una sola ocurrencia abierta y, al completarla, la siguiente avanza directo a la próxima fecha futura de la serie.',
+        'Omitir ocurrencia: abre una tarea repetida y toca Omitir ocurrencia para moverla a la siguiente fecha sin marcarla como hecha.',
+      ],
+    },
+  },
+  {
     v: '3.0.0-alfa.24',
     date: '2026-11-19',
     title: 'Pomodoro automático',

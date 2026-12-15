@@ -1,0 +1,4 @@
+Recurring tasks without duplicates
+
+• Fix: Overdue recurring tasks no longer duplicate when you step away from the app for a few days: only a single open occurrence stays active, and completing it advances straight to the next future date in the series.
+• New: Skip occurrence: open a recurring task and tap Skip occurrence to move it straight to its next scheduled date without marking it done.

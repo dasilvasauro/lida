@@ -1,7 +1,7 @@
 // Regras das tarefas: tipos, criar, concluir (com recompensa), repetir, virada do dia,
 // rotinas e lembretes.
 import { personal, P } from '../state.js';
-import { PRIORITY_RANK, taskOpen, doneEventId, nextOccurrence, HABIT_DAYS_ALL } from './model.js';
+import { PRIORITY_RANK, taskOpen, taskSeries, doneEventId, nextOccurrence, nextFutureOccurrence, HABIT_DAYS_ALL } from './model.js';
 import { rewardFor, penaltyFor, priorityGate, commit, useItemEvent, ITEMS } from './game.js';
 import { today, nowMs } from '../lib/clock.js';
 import { addDays, daysBetween, weekday, uid, ymOf, addMonths } from '../lib/util.js';
@@ -91,47 +91,94 @@ export const removeTask = async (id) => {
   if (personal.get(doneEventId(id))) await personal.remove(doneEventId(id));
 };
 
+// Verifica se já existe outra ocorrência aberta na mesma série repetida.
+function hasOpenInSeries(S, series, exceptId = null) {
+  return S.task.some((x) => x.id !== exceptId && taskOpen(x) && taskSeries(x) === series);
+}
+
+// Encontra a próxima ocorrência recém-gerada de `t` se ainda estiver aberta e intocada,
+// para removê-la ao reabrir/desfazer a conclusão sem deixar duas cópias abertas.
+function untouchedNextOf(t, S) {
+  if (!t.recurrence || !t.nextGenerated) return null;
+  const series = taskSeries(t);
+  const cand =
+    (t.nextTaskId && personal.get(t.nextTaskId)) ||
+    S.task.find((x) => x.id !== t.id && x.series === series && taskOpen(x) && (!t.due || !x.due || x.due > t.due));
+  if (!cand || !taskOpen(cand)) return null;
+  if (cand.title !== t.title) return null;
+  if ((cand.subtasks || []).some((s) => s.done)) return null;
+  return cand;
+}
+
 // Conclui ou reabre. Devolve { done, reward, levelUp } para a tela animar.
 // opts.on: concluir com data de um dia que passou (revisão de ontem): conta para aquele dia.
 export async function toggleTask(id, { on = null } = {}) {
   const t = personal.get(id);
   if (!t) return null;
   if (!t.done) {
+    const S = P();
     const reward = t.failed ? { xp: 0, gold: 0, parts: [] } : rewardFor(t);
     const day = on && on < today() ? on : today();
     const batch = [{ type: 'task', id, data: { ...strip(t), done: true, doneAt: day === today() ? nowMs() : endOfDay(day) } }];
     if (reward.xp || reward.gold) batch.push({ type: 'ev', id: doneEventId(id), data: { kind: 'done', ref: id, date: day, xp: reward.xp, gold: reward.gold } });
-    // Repetição: a próxima ocorrência tem id derivado da série e da data, então dois aparelhos
-    // concluindo a mesma tarefa não criam duas cópias.
+    // Repetição (modelo Todoist): mantém no máximo uma ocorrência ativa por série.
+    // Ao concluir (mesmo atrasada), avança direto para a próxima data posterior a `day`,
+    // pulando dias perdidos sem gerar cópias atrasadas ou duplicadas.
     if (t.recurrence && !t.nextGenerated) {
-      const from = t.due && t.due > day ? t.due : t.due || day;
-      const n = nextRecurrence(t, from, day);
+      const series = taskSeries(t);
+      const n = nextRecurrence(t, t.due || day, day);
       if (n) {
         batch[0].data.nextGenerated = true;
-        batch.push(n);
+        if (!hasOpenInSeries(S, series, id)) {
+          batch[0].data.nextTaskId = n.id;
+          batch.push(n);
+        }
       }
     }
     const res = await commit(batch);
     return { done: true, reward, ...res };
   }
   const data = strip(t);
+  const dropNext = untouchedNextOf(t, P());
   delete data.done;
   delete data.doneAt;
+  if (dropNext) {
+    delete data.nextGenerated;
+    delete data.nextTaskId;
+  }
   await personal.save('task', data, id);
+  if (dropNext) await personal.remove(dropNext.id);
   if (personal.get(doneEventId(id))) await personal.remove(doneEventId(id));
   return { done: false };
 }
 
 // Próxima ocorrência de uma tarefa repetida (id derivado da série e da data: dois aparelhos geram
-// o mesmo registro). minDue: pula ocorrências que já passaram (quando a anterior venceu).
+// o mesmo registro). Pula ocorrências <= day (ou < minDue quando passado), preservando a cadência.
 export function nextRecurrence(t, from, day = today(), minDue = null) {
-  let next = nextOccurrence(from, t.recurrence);
-  for (let i = 0; next && minDue && next < minDue && i < 800; i++) next = nextOccurrence(next, t.recurrence);
+  const afterDay = minDue ? addDays(minDue, -1) : day;
+  const next = nextFutureOccurrence(from || day, t.recurrence, afterDay);
   if (!next) return null;
-  const series = t.series || t.id;
+  const series = taskSeries(t);
   const copy = { ...strip(t), series, due: next, createdDay: day, subtasks: (t.subtasks || []).map((s) => ({ ...s, done: false })) };
-  for (const k of ['done', 'doneAt', 'failed', 'failedOn', 'archived', 'nextGenerated', 'nextId', 'nextByFail', 'postponed', 'reprioritized', 'powerups']) delete copy[k];
+  for (const k of ['done', 'doneAt', 'failed', 'failedOn', 'archived', 'nextGenerated', 'nextId', 'nextTaskId', 'nextByFail', 'postponed', 'reprioritized', 'powerups']) delete copy[k];
   return { type: 'task', id: `rc_${series}_${next}`, data: copy };
+}
+
+// Pula a ocorrência atual de uma tarefa repetida sem marcar como concluída,
+// movendo a mesma tarefa para a próxima data futura da série (sem duplicar).
+export async function skipOccurrence(id) {
+  const t = personal.get(id);
+  if (!t || t.done || !t.recurrence || t.kind === 'routine') return null;
+  const day = today();
+  const next = nextFutureOccurrence(t.due || day, t.recurrence, day);
+  if (!next) return null;
+  const data = strip(t);
+  data.due = next;
+  delete data.failed;
+  delete data.failedOn;
+  if (data.subtasks?.length) data.subtasks = data.subtasks.map((s) => ({ ...s, done: false }));
+  await personal.save('task', data, id);
+  return { due: next };
 }
 
 // Marca uma etapa/subtarefa. Devolve a fração concluída (para o som de progresso).
@@ -212,7 +259,7 @@ export function repairBatch(S, d = today()) {
   const batch = [];
   const drop = [];
   const restored = [];
-  const last = S.prefs.lastDay || d;
+  const archivedIds = new Set();
   for (const t of S.task) {
     if (t.failed) {
       const fd = failDayOf(t);
@@ -222,8 +269,7 @@ export function repairBatch(S, d = today()) {
         const data = strip(t);
         delete data.failed;
         delete data.failedOn;
-        // A próxima ocorrência criada pela falha: se ainda não foi feita, sai (a tarefa voltou, ou a
-        // conclusão no outro aparelho já criou a dela).
+        // A próxima ocorrência criada pela falha (versões anteriores): se ainda não foi feita, sai.
         if (t.nextByFail && t.nextId) {
           const c = personal.get(t.nextId);
           const doneNext = t.done && t.recurrence && t.due ? `rc_${t.series || t.id}_${nextOccurrence(t.due, t.recurrence)}` : null;
@@ -237,8 +283,29 @@ export function repairBatch(S, d = today()) {
         if (stale) restored.push(t);
         continue;
       }
+    } else if (t.done && t.due && doneDay(t) <= t.due && personal.get(`ev_fail_${t.id}`)) {
+      drop.push(`ev_fail_${t.id}`);
     }
-    if (t.kind === 'routine' && !t.done && !t.archived && t.due && t.due < last) batch.push({ type: 'task', id: t.id, data: { ...strip(t), archived: true } });
+    if (t.kind === 'routine' && !t.done && !t.archived && t.due && t.due < d) {
+      batch.push({ type: 'task', id: t.id, data: { ...strip(t), archived: true } });
+      archivedIds.add(t.id);
+    }
+  }
+  // Deduplicação defensiva de séries repetidas (modelo Todoist: só uma ocorrência aberta por série).
+  const openBySeries = new Map();
+  for (const t of S.task) {
+    if (!taskOpen(t) || !t.recurrence || archivedIds.has(t.id)) continue;
+    const s = taskSeries(t);
+    if (!openBySeries.has(s)) openBySeries.set(s, []);
+    openBySeries.get(s).push(t);
+  }
+  for (const list of openBySeries.values()) {
+    if (list.length <= 1) continue;
+    list.sort((a, b) => (b.due || '').localeCompare(a.due || '') || (b._ca || 0) - (a._ca || 0) || b.id.localeCompare(a.id));
+    for (const dup of list.slice(1)) {
+      batch.push({ type: 'task', id: dup.id, data: { ...strip(dup), archived: true } });
+      archivedIds.add(dup.id);
+    }
   }
   return { batch, drop, restored };
 }
@@ -248,7 +315,7 @@ export function dayRecord(S, day) {
   let tasksDone = 0;
   let penalties = 0;
   for (const t of S.task) {
-    if (t.failed && !t.done && !t.archived && t.due === day && t.kind !== 'routine') penalties++;
+    if ((t.failed || t.recurrence) && !t.done && !t.archived && t.due === day && t.kind !== 'routine') penalties++;
     if (t.done && doneDay(t) === day) {
       tasksDone++;
       if (t.postponed) penalties++;
@@ -302,17 +369,12 @@ export async function processDays() {
           summary.archived++;
           continue;
         }
-        const failData = { ...strip(t), failed: true, failedOn: day };
-        // Repetida que venceu: a série continua (antes, a próxima só nascia ao concluir).
-        if (t.recurrence && !t.nextGenerated) {
-          const n = nextRecurrence(t, t.due, d, d);
-          if (n) {
-            Object.assign(failData, { nextGenerated: true, nextId: n.id, nextByFail: true });
-            if (!personal.raw(n.id)) batch.push(n);
-          }
+        // Repetida (modelo Todoist): continua aberta em Atrasadas como ocorrência única (nunca
+        // gera cópia duplicada enquanto a anterior estiver aberta), mas registra a punição uma vez.
+        if (!t.recurrence) {
+          batch.push({ type: 'task', id: t.id, data: { ...strip(t), failed: true, failedOn: day } });
+          put({ ...t, failed: true, failedOn: day });
         }
-        batch.push({ type: 'task', id: t.id, data: failData });
-        put({ ...t, failed: true, failedOn: day });
         summary.failed.push(t);
         if (punish && t.kind !== 'bonus' && !personal.get(`ev_fail_${t.id}`)) {
           const p = penaltyFor(t, { money: running });

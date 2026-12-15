@@ -8,7 +8,7 @@ globalThis.localStorage ??= (() => {
   return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) };
 })();
 
-const { nextOccurrence, levelTitle, levelOf, wallet, recurrenceLabel } = await import('../js/core/model.js');
+const { nextOccurrence, nextFutureOccurrence, levelTitle, levelOf, wallet, recurrenceLabel } = await import('../js/core/model.js');
 const { openDB } = await import('../js/lib/idb.js');
 const { createKey } = await import('../js/lib/crypto.js');
 const { initHLC } = await import('../js/lib/hlc.js');
@@ -556,19 +556,71 @@ test('virada: rotina de um dia já fechado que chegou aberta é arquivada (sem "
   initClock(false);
 });
 
-test('virada: repetida que venceu continua a série (a próxima nasce)', async () => {
+test('virada: repetida vencida segue modelo Todoist (ocorrência única, pula dias perdidos, desfazer e deduplicar)', async () => {
+  assert.equal(nextFutureOccurrence('2026-11-01', { type: 'daily' }, '2026-11-06'), '2026-11-07');
+  assert.equal(nextFutureOccurrence('2026-11-01', { type: 'daily', every: 3 }, '2026-11-06'), '2026-11-07');
+  assert.equal(nextFutureOccurrence('2026-11-02', { type: 'weekly', weekdays: [1, 3, 5] }, '2026-11-05'), '2026-11-06');
+  assert.equal(nextFutureOccurrence('2026-01-10', { type: 'monthly', dayOfMonth: 10 }, '2026-03-05'), '2026-03-10');
+  assert.equal(nextFutureOccurrence('2026-01-10', { type: 'monthly', dayOfMonth: 10 }, '2026-03-12'), '2026-04-10');
+
   initClock(true);
-  const d0 = today();
-  const id = await tasks.addTask({ title: 'Remédio', priority: 'P3', due: d0, recurrence: { type: 'daily' } });
-  await personal.save('prefs', { ...game.strip(personal.get('prefs')), lastDay: d0 }, 'prefs');
-  shiftDays(1);
-  await tasks.processDays();
-  const t = P().byId.get(id);
-  assert.equal(t.failed, true);
-  assert.equal(t.failedOn, d0);
-  assert.ok(P().byId.get(`rc_${id}_${today()}`), 'próxima ocorrência criada');
-  resetClock();
-  initClock(false);
+  try {
+    const d0 = today();
+    const id = await tasks.addTask({
+      title: 'Tirar o lixo',
+      priority: 'P3',
+      due: d0,
+      recurrence: { type: 'daily' },
+      subtasks: [{ id: 's1', title: 'Reciclável', done: true }],
+    });
+    await personal.save('prefs', { ...game.strip(personal.get('prefs')), lastDay: d0 }, 'prefs');
+    shiftDays(4);
+    const d4 = today();
+    await tasks.processDays();
+
+    // Fica UMA única ocorrência aberta em Atrasadas (não gera cópias duplicadas durante os dias fora).
+    const openBefore = P().task.filter((x) => (x.id === id || x.series === id) && !x.done && !x.archived && !x.failed);
+    assert.equal(openBefore.length, 1);
+    assert.equal(openBefore[0].id, id);
+    assert.equal(openBefore[0].due, d0);
+    assert.ok(personal.get(`ev_fail_${id}`), 'punição registrada uma única vez');
+
+    // Concluir atrasada avança direto para amanhã (d4 + 1), sem criar cópias atrasadas nem para hoje.
+    await tasks.toggleTask(id);
+    const openAfter = P().task.filter((x) => (x.id === id || x.series === id) && !x.done && !x.archived && !x.failed);
+    assert.equal(openAfter.length, 1);
+    assert.equal(openAfter[0].id, `rc_${id}_${addDays(d4, 1)}`);
+    assert.equal(openAfter[0].due, addDays(d4, 1));
+    assert.equal(openAfter[0].subtasks[0].done, false);
+
+    // Reabrir remove a próxima ocorrência intocada, mantendo só 1 aberta.
+    await tasks.toggleTask(id);
+    const openUndone = P().task.filter((x) => (x.id === id || x.series === id) && !x.done && !x.archived && !x.failed);
+    assert.equal(openUndone.length, 1);
+    assert.equal(openUndone[0].id, id);
+
+    // Pular ocorrência avança in-place sem concluir e sem duplicar.
+    const skipped = await tasks.skipOccurrence(id);
+    assert.equal(skipped.due, addDays(d4, 1));
+    assert.equal(P().byId.get(id).done, undefined);
+    assert.equal(P().byId.get(id).due, addDays(d4, 1));
+    assert.equal(P().byId.get(id).subtasks[0].done, false);
+
+    // Deduplicação defensiva de cópias abertas na mesma série.
+    const dupSeries = 'ser_dup_v3';
+    await personal.saveMany([
+      { type: 'task', id: `rc_${dupSeries}_${addDays(d4, -3)}`, data: { title: 'Duplicada', series: dupSeries, due: addDays(d4, -3), recurrence: { type: 'daily' }, createdDay: addDays(d4, -3) } },
+      { type: 'task', id: `rc_${dupSeries}_${addDays(d4, -1)}`, data: { title: 'Duplicada', series: dupSeries, due: addDays(d4, -1), recurrence: { type: 'daily' }, createdDay: addDays(d4, -1) } },
+    ]);
+    await tasks.processDays();
+    const openDup = P().task.filter((x) => x.series === dupSeries && !x.done && !x.archived && !x.failed);
+    assert.equal(openDup.length, 1);
+    assert.equal(openDup[0].due, addDays(d4, -1));
+    assert.equal(P().byId.get(`rc_${dupSeries}_${addDays(d4, -3)}`)?.archived, true);
+  } finally {
+    resetClock();
+    initClock(false);
+  }
 });
 
 test('revisão de ontem: concluir com a data de ontem conta para ontem; nota é refeita se os fatos mudam', async () => {

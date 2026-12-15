@@ -1729,6 +1729,8 @@ export default {
   "Ciclo de {0} minutos concluído. A pausa já começou.": "Ciclo de {0} minutos completado. La pausa ya empezó.",
   "Pomodoro automático": "Pomodoro automático",
   "A pausa começa quando o foco acaba, e o foco, quando a pausa acaba": "La pausa empieza cuando termina el enfoque, y el enfoque, cuando termina la pausa",
+  "Pular ocorrência": "Omitir ocurrencia",
+  "Ocorrência pulada · próxima em {0}.": "Ocurrencia omitida · próxima el {0}.",
   // linhas soltas (placeholder de várias linhas, textos montados em partes)
   "Feito é melhor que perfeito.": "Hecho es mejor que perfecto.",
   "Descansar também é produtivo.": "Descansar también es productivo.",

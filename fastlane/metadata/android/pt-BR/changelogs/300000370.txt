@@ -1,0 +1,4 @@
+Tarefas repetidas sem duplicatas
+
+• Correção: Tarefas repetidas atrasadas não duplicam mais quando você fica dias sem abrir o app: mantém-se uma única ocorrência aberta e, ao concluir, a próxima já cai na próxima data futura da série.
+• Novo: Pular ocorrência: abra uma tarefa repetida e toque em Pular ocorrência para avançar direto para a próxima data sem marcar como concluída.
