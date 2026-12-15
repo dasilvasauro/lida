@@ -51,6 +51,7 @@ export const TASK_KINDS = {
 };
 
 export const taskOpen = (t) => !t.done && !t.failed && !t.archived && t.status !== 'rejected';
+export const taskSeries = (t) => (t?.recurrence ? t.series || t.id : null);
 
 /* ---------- Economia ---------- */
 export const levelOf = (xp) => Math.floor(Math.sqrt(Math.max(0, xp) / 100)) + 1;
@@ -175,6 +176,33 @@ export function nextOccurrence(from, rec) {
     return iso(new Date(y + every, mo, Math.min(day, last), 12));
   }
   return null;
+}
+
+// Próxima ocorrência estritamente posterior a `afterDay` (como no Todoist: concluir ou pular
+// uma tarefa repetida atrasada pula os dias perdidos sem gerar cópias atrasadas nem duplicar hoje,
+// preservando a cadência original da série).
+export function nextFutureOccurrence(from, rec, afterDay) {
+  if (!rec || !rec.type || rec.type === 'none') return null;
+  const start = from || afterDay;
+  if (!start) return null;
+  let next = nextOccurrence(start, rec);
+  if (!next || !afterDay || next > afterDay) return next;
+  if (rec.type === 'daily') {
+    const every = Math.max(1, rec.every || 1);
+    const [y, m, d] = start.split('-').map(Number);
+    const [ay, am, ad] = afterDay.split('-').map(Number);
+    const diff = Math.round((new Date(ay, am - 1, ad, 12) - new Date(y, m - 1, d, 12)) / 86400000);
+    const steps = Math.floor(diff / every) + 1;
+    const dt = new Date(y, m - 1, d + steps * every, 12);
+    return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+  }
+  const stepRec = rec.type === 'monthly' && !rec.dayOfMonth ? { ...rec, dayOfMonth: Number(start.split('-')[2]) } : rec;
+  for (let i = 0; i < 4000 && next && next <= afterDay; i++) {
+    const stepped = nextOccurrence(next, stepRec);
+    if (!stepped || stepped <= next) return null;
+    next = stepped;
+  }
+  return next && next > afterDay ? next : nextOccurrence(afterDay, stepRec);
 }
 
 const WDS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];

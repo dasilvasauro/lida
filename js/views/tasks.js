@@ -1,7 +1,7 @@
 // Peças das listas de tarefas: linha (por tipo), cartão do sprint, adicionar rápido e o painel de edição.
 import { P, app, prefs, personal } from '../state.js';
 import { PRIORITIES, TASK_KINDS, recurrenceLabel } from '../core/model.js';
-import { toggleTask, toggleSub, addTask, saveTask, removeTask, strip, checkTask, sprintInfo, KANBAN_STATUSES, taskStatus, setTaskStatus } from '../core/tasks.js';
+import { toggleTask, toggleSub, skipOccurrence, addTask, saveTask, removeTask, strip, checkTask, sprintInfo, KANBAN_STATUSES, taskStatus, setTaskStatus } from '../core/tasks.js';
 import { ITEMS, applyTaskItem } from '../core/game.js';
 import { esc, uid, relDay, fmtTime, plural, addDays, weekday, WD_SHORT, WD_LETTER, fmtDateHuman, isoOfMs } from '../lib/util.js';
 import { today } from '../lib/clock.js';
@@ -417,6 +417,7 @@ export function openTask(id) {
       }
       <div class="td-actions">
         <button type="button" class="btn ${t.done ? 'ghost' : 'primary'}" data-tddone>${icon(t.done ? 'refresh' : 'check')}${t.done ? 'Reabrir' : 'Concluir'}</button>
+        ${!t.done && t.recurrence && kind !== 'routine' ? `<button type="button" class="btn ghost" data-tdskip>${icon('repeat')}Pular ocorrência</button>` : ''}
         ${!t.done && !t.failed && kind !== 'sprint' ? `<button type="button" class="btn ghost" data-tdfocus>${icon('target')}${inFocus ? 'Parar foco' : 'Focar'}</button>` : ''}
         ${kind === 'timed' && !t.done ? `<button type="button" class="btn ghost" data-tdplay>${icon('play')}Modo foco</button>` : ''}
         <button type="button" class="btn ghost" data-tdedit>${icon('edit')}Editar</button>
@@ -435,6 +436,14 @@ export function openTask(id) {
       close();
       setTimeout(() => editTask(id), 230);
     };
+    el.querySelector('[data-tdskip]')?.addEventListener('click', async () => {
+      const r = await skipOccurrence(id);
+      if (!r) return;
+      play('tick');
+      haptic('tick');
+      toast(`Ocorrência pulada · próxima em ${fmtDateHuman(r.due)}.`);
+      draw(el);
+    });
     el.querySelector('[data-tdfocus]')?.addEventListener('click', async () => {
       await focusOn(inFocus ? null : id);
       draw(el);
