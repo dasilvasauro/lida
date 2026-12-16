@@ -133,3 +133,4 @@ jobs:
         with:
           files: ${{ runner.temp }}/${{ matrix.prefix }}-*.apk
           generate_release_notes: true
+          make_latest: false

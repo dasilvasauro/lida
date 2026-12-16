@@ -58,12 +58,18 @@ def _fetch_releases(timeout=12):
 
 
 def select_latest_release(releases):
-    """Escolhe a release não-rascunho de maior versão."""
+    """Escolhe a release não-rascunho de maior versão (priorizando releases com pacotes do Lida Essential)."""
     valid = [r for r in (releases or []) if isinstance(r, dict) and not r.get("draft") and r.get("tag_name")]
     if not valid:
         return None
-    valid.sort(key=lambda r: parse_version(r.get("tag_name")), reverse=True)
-    return valid[0]
+    essential_only = [
+        r
+        for r in valid
+        if any(str(a.get("name") or "").lower().startswith("lida-essential") for a in (r.get("assets") or []))
+    ]
+    pool = essential_only or valid
+    pool.sort(key=lambda r: parse_version(r.get("tag_name")), reverse=True)
+    return pool[0]
 
 
 def find_windows_asset(release):

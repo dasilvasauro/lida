@@ -105,3 +105,4 @@ jobs:
         with:
           files: ${{ matrix.zip_name }}
           generate_release_notes: true
+          make_latest: false

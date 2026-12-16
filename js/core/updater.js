@@ -36,8 +36,10 @@ export function isNewerVersion(remote, current = app.version) {
 export function selectLatestRelease(releases) {
   const valid = (Array.isArray(releases) ? releases : []).filter((r) => r && !r.draft && r.tag_name);
   if (!valid.length) return null;
-  valid.sort((a, b) => compareVersions(b.tag_name, a.tag_name));
-  return valid[0];
+  const essentialOnly = valid.filter((r) => (Array.isArray(r.assets) ? r.assets : []).some((a) => /^lida-essential/i.test(String(a?.name || ''))));
+  const pool = essentialOnly.length ? essentialOnly : valid;
+  pool.sort((a, b) => compareVersions(b.tag_name, a.tag_name));
+  return pool[0];
 }
 
 export function findEssentialApk(release) {
