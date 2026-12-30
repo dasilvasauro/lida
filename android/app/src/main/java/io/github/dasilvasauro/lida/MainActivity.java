@@ -34,16 +34,12 @@ public class MainActivity extends BridgeActivity {
         super.onCreate(savedInstanceState);
 
         if (isLauncherFlavor()) {
-            // Garante barras de sistema pretas/transparentes (nunca cinza) desde o primeiro quadro
-            getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
-            getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS);
-            getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION);
-            getWindow().setStatusBarColor(android.graphics.Color.BLACK);
-            getWindow().setNavigationBarColor(android.graphics.Color.BLACK);
+            // Garante barras de sistema e superfícies nativas pretas/transparentes (nunca cinza #303030) desde o primeiro quadro
+            View wv = bridge != null ? bridge.getWebView() : null;
+            LidaRestPlugin.paintSystemBarSurfaces(this, wv, "#000000", false, false);
 
             // Remove barras de rolagem nativas da WebView (principalmente abaixo dos indicator dots)
-            if (bridge != null && bridge.getWebView() != null) {
-                View wv = bridge.getWebView();
+            if (wv != null) {
                 wv.setHorizontalScrollBarEnabled(false);
                 wv.setVerticalScrollBarEnabled(false);
                 wv.setOverScrollMode(View.OVER_SCROLL_NEVER);
@@ -58,7 +54,7 @@ public class MainActivity extends BridgeActivity {
                 public void onReceive(Context context, Intent intent) {
                     String action = intent.getAction();
                     if (Intent.ACTION_SCREEN_OFF.equals(action)) {
-                        LidaRestPlugin.applyWindowFlags(MainActivity.this, false, false, 0f, false);
+                        LidaRestPlugin.restoreNormalWindow(MainActivity.this, bridge != null ? bridge.getWebView() : null);
                         if (bridge != null && bridge.getWebView() != null) {
                             bridge.getWebView().post(() ->
                                     bridge.getWebView().evaluateJavascript("window.dispatchEvent(new CustomEvent('lida:system-screen-off'));", null));

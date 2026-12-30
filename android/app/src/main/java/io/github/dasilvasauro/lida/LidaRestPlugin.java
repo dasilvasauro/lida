@@ -3,18 +3,21 @@ package io.github.dasilvasauro.lida;
 import android.app.Activity;
 import android.content.Context;
 import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
 import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
 import android.os.Build;
 import android.view.View;
+import android.view.ViewParent;
 import android.view.Window;
 import android.view.WindowManager;
 import androidx.annotation.NonNull;
 import androidx.biometric.BiometricManager;
 import androidx.biometric.BiometricPrompt;
 import androidx.core.content.ContextCompat;
+import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
@@ -38,6 +41,24 @@ public class LidaRestPlugin extends Plugin {
     private static SensorManager sensorManager;
     private static SensorEventListener lightListener;
     private static float smoothedBrightness = -1f;
+    private static String lastStatusBarColor = "#000000";
+    private static boolean lastTransparent = false;
+    private static Boolean lastDarkIcons = null;
+
+    @PluginMethod
+    public void syncSystemBars(PluginCall call) {
+        String color = call.getString("color", "#000000");
+        boolean transparent = call.getBoolean("transparent", false);
+        Boolean darkIcons = call.hasOption("darkIcons") ? call.getBoolean("darkIcons", false) : null;
+        Activity act = getActivity();
+        if (act == null) {
+            call.resolve();
+            return;
+        }
+        View wv = bridge != null ? bridge.getWebView() : null;
+        act.runOnUiThread(() -> paintSystemBarSurfaces(act, wv, color, transparent, darkIcons));
+        call.resolve();
+    }
 
     @PluginMethod
     public void setKeepAwake(PluginCall call) {
@@ -46,27 +67,33 @@ public class LidaRestPlugin extends Plugin {
         float brightness = call.getFloat("brightness", 0.15f);
         String brightnessMode = call.getString("brightnessMode", "manual"); // sensor | system | manual
         boolean fullscreen = call.getBoolean("fullscreen", false);
-        String statusBarColor = call.getString("statusBarColor", "#000000");
+        String statusBarColor = call.getString("statusBarColor", lastStatusBarColor);
         Activity act = getActivity();
         if (act == null) {
             call.resolve();
             return;
         }
-        act.runOnUiThread(() -> applyWindowFlags(act, awake, dim, brightness, brightnessMode, fullscreen, statusBarColor));
-        call.resolve();
+        View wv = bridge != null ? bridge.getWebView() : null;
+        act.runOnUiThread(() -> {
+            applyWindowFlags(act, wv, awake, dim, brightness, brightnessMode, fullscreen, statusBarColor);
+            call.resolve();
+        });
     }
 
     @PluginMethod
     public void setFullscreen(PluginCall call) {
         boolean fullscreen = call.getBoolean("fullscreen", false);
-        String statusBarColor = call.getString("statusBarColor", "#000000");
+        String statusBarColor = call.getString("statusBarColor", lastStatusBarColor);
         Activity act = getActivity();
         if (act == null) {
             call.resolve();
             return;
         }
-        act.runOnUiThread(() -> applyFullscreen(act, fullscreen, statusBarColor));
-        call.resolve();
+        View wv = bridge != null ? bridge.getWebView() : null;
+        act.runOnUiThread(() -> {
+            applyFullscreen(act, wv, fullscreen, statusBarColor);
+            call.resolve();
+        });
     }
 
     @PluginMethod
@@ -134,16 +161,26 @@ public class LidaRestPlugin extends Plugin {
         });
     }
 
+    public static void restoreNormalWindow(Activity act, View webView) {
+        applyWindowFlags(act, webView, false, false, 0f, "manual", false, lastStatusBarColor);
+    }
+
     public static void applyWindowFlags(Activity act, boolean awake, boolean dim, float brightness) {
-        applyWindowFlags(act, awake, dim, brightness, "manual", false, "#000000");
+        applyWindowFlags(act, null, awake, dim, brightness, "manual", false, lastStatusBarColor);
     }
 
     public static void applyWindowFlags(Activity act, boolean awake, boolean dim, float brightness, boolean fullscreen) {
-        applyWindowFlags(act, awake, dim, brightness, "manual", fullscreen, "#000000");
+        applyWindowFlags(act, null, awake, dim, brightness, "manual", fullscreen, lastStatusBarColor);
     }
 
     public static void applyWindowFlags(
             Activity act, boolean awake, boolean dim, float brightness,
+            String brightnessMode, boolean fullscreen, String statusBarColor) {
+        applyWindowFlags(act, null, awake, dim, brightness, brightnessMode, fullscreen, statusBarColor);
+    }
+
+    public static void applyWindowFlags(
+            Activity act, View webView, boolean awake, boolean dim, float brightness,
             String brightnessMode, boolean fullscreen, String statusBarColor) {
         try {
             Window window = act.getWindow();
@@ -168,7 +205,7 @@ public class LidaRestPlugin extends Plugin {
                 lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
                 window.setAttributes(lp);
             }
-            applyFullscreen(act, fullscreen, statusBarColor);
+            applyFullscreen(act, webView, fullscreen, statusBarColor);
         } catch (Exception ignored) {}
     }
 
@@ -226,51 +263,90 @@ public class LidaRestPlugin extends Plugin {
         smoothedBrightness = -1f;
     }
 
-    @SuppressWarnings("deprecation")
+    public static void paintSystemBarSurfaces(
+            Activity act, View webView, String colorHex, boolean transparent, Boolean darkIcons) {
+        try {
+            if (colorHex != null && !colorHex.isEmpty()) lastStatusBarColor = colorHex;
+            lastTransparent = transparent;
+            if (darkIcons != null) lastDarkIcons = darkIcons;
+
+            Window window = act.getWindow();
+            View decor = window.getDecorView();
+            WindowManager.LayoutParams lp = window.getAttributes();
+            boolean hasWp = (lp.flags & WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER) != 0;
+
+            int targetColor = Color.BLACK;
+            if (transparent || hasWp) {
+                targetColor = Color.TRANSPARENT;
+            } else if (lastStatusBarColor != null && !lastStatusBarColor.isEmpty()) {
+                try { targetColor = Color.parseColor(lastStatusBarColor); } catch (Exception ignored) {}
+            }
+
+            window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+            window.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS);
+            window.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION);
+            window.setBackgroundDrawable(new ColorDrawable(targetColor));
+            decor.setBackgroundColor(targetColor);
+
+            View content = act.findViewById(android.R.id.content);
+            if (content != null) content.setBackgroundColor(targetColor);
+
+            if (webView != null) {
+                webView.setBackgroundColor(targetColor);
+                ViewParent p = webView.getParent();
+                int hops = 0;
+                while (p instanceof View && p != decor && hops < 12) {
+                    ((View) p).setBackgroundColor(targetColor);
+                    p = p.getParent();
+                    hops++;
+                }
+            }
+
+            window.setStatusBarColor(targetColor);
+            window.setNavigationBarColor(targetColor);
+
+            WindowInsetsControllerCompat ic = WindowCompat.getInsetsController(window, decor);
+            if (ic != null && lastDarkIcons != null) {
+                ic.setAppearanceLightStatusBars(lastDarkIcons);
+                ic.setAppearanceLightNavigationBars(lastDarkIcons);
+            }
+        } catch (Exception ignored) {}
+    }
+
     public static void applyFullscreen(Activity act, boolean fullscreen, String statusBarColor) {
+        applyFullscreen(act, null, fullscreen, statusBarColor);
+    }
+
+    public static void applyFullscreen(Activity act, View webView, boolean fullscreen, String statusBarColor) {
         try {
             Window window = act.getWindow();
             View decor = window.getDecorView();
             WindowManager.LayoutParams lp = window.getAttributes();
+            if (Build.VERSION.SDK_INT >= 28) {
+                lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                window.setAttributes(lp);
+            }
             WindowInsetsControllerCompat ic = WindowCompat.getInsetsController(window, decor);
             if (fullscreen) {
-                if (Build.VERSION.SDK_INT >= 28) {
-                    lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
-                }
+                // Pinta todas as superfícies de preto para evitar flash cinza ao ocultar barras
+                window.setBackgroundDrawable(new ColorDrawable(Color.BLACK));
+                decor.setBackgroundColor(Color.BLACK);
+                window.setStatusBarColor(Color.BLACK);
+                window.setNavigationBarColor(Color.BLACK);
                 if (ic != null) {
                     ic.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
                     ic.hide(WindowInsetsCompat.Type.systemBars());
                 }
-                decor.setSystemUiVisibility(
-                        View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                                | View.SYSTEM_UI_FLAG_FULLSCREEN
-                                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                                | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                );
             } else {
-                if (Build.VERSION.SDK_INT >= 28) {
-                    lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT;
-                }
-                window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
-                window.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS);
-                window.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION);
-                boolean hasWp = (lp.flags & WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER) != 0;
-                int restored = Color.BLACK;
-                if (hasWp) {
-                    restored = Color.TRANSPARENT;
-                } else if (statusBarColor != null && !statusBarColor.isEmpty()) {
-                    try { restored = Color.parseColor(statusBarColor); } catch (Exception ignored) {}
-                }
-                window.setStatusBarColor(restored);
-                window.setNavigationBarColor(restored);
+                paintSystemBarSurfaces(act, webView, statusBarColor, lastTransparent, lastDarkIcons);
                 if (ic != null) {
                     ic.show(WindowInsetsCompat.Type.systemBars());
                 }
-                decor.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+                ViewCompat.requestApplyInsets(decor);
+                final String restoredColor = statusBarColor;
+                final View wv = webView;
+                decor.postDelayed(() -> paintSystemBarSurfaces(act, wv, restoredColor, lastTransparent, lastDarkIcons), 140L);
             }
-            window.setAttributes(lp);
         } catch (Exception ignored) {}
     }
 }

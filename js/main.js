@@ -98,7 +98,11 @@ function appearance(a = storedAppearance()) {
     const style = r.scheme === 'dark' ? 'DARK' : 'LIGHT';
     call('SystemBars', 'setStyle', { style });
     call('StatusBar', 'setStyle', { style });
-    if (!(isLauncher() && storedGlassPrefs().bgMode === 'system')) {
+    if (isLauncher()) {
+      const sysWp = storedGlassPrefs().bgMode === 'system';
+      call('LidaRest', 'syncSystemBars', { color: r.bg, transparent: sysWp, darkIcons: r.scheme === 'light' }).catch(() => {});
+      if (!sysWp) call('StatusBar', 'setBackgroundColor', { color: r.bg });
+    } else {
       call('StatusBar', 'setBackgroundColor', { color: r.bg });
     }
   }
@@ -767,7 +771,10 @@ function start() {
     }
   });
   if (isLauncher()) {
-    window.addEventListener('lida:rest-changed', () => appearance());
+    window.addEventListener('lida:rest-changed', () => {
+      appearance();
+      setTimeout(() => appearance(), 160);
+    });
     plugin('LidaWellbeing')?.addListener?.('islandAction', (a) => {
       if (a?.action) onNotifyAction(a.action, { taskId: a.taskId });
     });

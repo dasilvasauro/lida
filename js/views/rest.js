@@ -47,8 +47,8 @@ function currentStatusBarColor() {
 }
 
 function setNativeWindow(opts) {
-  if (!isNative()) return;
-  call('LidaRest', 'setKeepAwake', { statusBarColor: currentStatusBarColor(), ...opts }).catch(() => {});
+  if (!isNative()) return Promise.resolve();
+  return call('LidaRest', 'setKeepAwake', { statusBarColor: currentStatusBarColor(), ...opts }).catch(() => {});
 }
 
 export function closeRestScreen() {
@@ -57,7 +57,7 @@ export function closeRestScreen() {
   clearTimeout(lockTimer);
   clearInterval(driftTimer);
   clearInterval(clockTimer);
-  setNativeWindow({ awake: false, dimScreen: false, fullscreen: false });
+  const nativeRestore = setNativeWindow({ awake: false, dimScreen: false, fullscreen: false });
   const el = activeEl;
   el._cleanupPower?.();
   el._cleanupWake?.();
@@ -67,6 +67,7 @@ export function closeRestScreen() {
   el.classList.remove('open');
   setTimeout(() => el.remove(), 260);
   window.dispatchEvent(new CustomEvent('lida:rest-changed'));
+  nativeRestore.finally(() => window.dispatchEvent(new CustomEvent('lida:rest-changed')));
 }
 
 export function openRestScreen({ startLocked = false } = {}) {

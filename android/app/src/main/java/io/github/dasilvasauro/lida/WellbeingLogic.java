@@ -139,6 +139,46 @@ public final class WellbeingLogic {
         return activeImePackages != null && activeImePackages.contains(packageName);
     }
 
+    /**
+     * Ignora eventos de acessibilidade emitidos pelos nossos próprios overlays (Dynamic Island e Tela de Bloqueio)
+     * ou por mudanças de conteúdo internas do próprio Lida. Somente transições reais de Activity do Lida
+     * (TYPE_WINDOW_STATE_CHANGED) devem mudar currentPkg para o Launcher — evitando loop de piscar e congelamento!
+     */
+    public static boolean isOwnOverlayOrNonActivityEvent(
+            String myPackageName, String eventPackageName, String eventClassName, boolean isWindowStateChanged) {
+        if (myPackageName == null || eventPackageName == null || !myPackageName.equals(eventPackageName)) {
+            return false;
+        }
+        if (!isWindowStateChanged) return true;
+        if (eventClassName == null || eventClassName.isEmpty()) return true;
+        boolean isLidaActivity = eventClassName.endsWith("MainActivity")
+                || eventClassName.endsWith("AlarmActivity")
+                || eventClassName.endsWith("QuickAddActivity")
+                || eventClassName.endsWith("WidgetBindActivity");
+        return !isLidaActivity;
+    }
+
+    /**
+     * Calcula o Y ideal da pílula compacta na barra de status. Em aparelhos com furo de câmera (ex.: Galaxy S10e),
+     * os ícones e o relógio ficam centralizados levemente abaixo do meio (~59.5% da altura total da status bar).
+     */
+    public static int computeCompactStatusBarTopY(int statusBarHeightPx, int pillHeightPx, int cutoutThresholdPx, int minTopPx) {
+        if (statusBarHeightPx <= 0) return minTopPx;
+        float centerRatio = statusBarHeightPx > cutoutThresholdPx ? 0.595f : 0.50f;
+        int top = Math.round(statusBarHeightPx * centerRatio - pillHeightPx / 2f);
+        int maxTop = Math.max(minTopPx, statusBarHeightPx - pillHeightPx);
+        return Math.max(minTopPx, Math.min(maxTop, top));
+    }
+
+    public static String tr(String lang, String pt, String en, String es) {
+        if (lang != null) {
+            String l = lang.toLowerCase(Locale.ROOT);
+            if (l.startsWith("es")) return es;
+            if (l.startsWith("en")) return en;
+        }
+        return pt;
+    }
+
     public static boolean isAdultFilterExempt(String packageName, Set<String> activeImePackages) {
         if (packageName == null || packageName.isEmpty()) return true;
         if (ADULT_FILTER_EXEMPT_PACKAGES.contains(packageName)) return true;

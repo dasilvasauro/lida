@@ -3,8 +3,12 @@ package io.github.dasilvasauro.lida;
 import android.accessibilityservice.AccessibilityService;
 import android.app.usage.UsageStats;
 import android.app.usage.UsageStatsManager;
+import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
@@ -63,12 +67,16 @@ public class WellbeingAccessibilityService extends AccessibilityService {
     private static long previewDurationMs = 0L;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Map<String, String> labelCache = new HashMap<>();
     private String currentPkg = "";
+    private boolean screenOn = true;
+    private BroadcastReceiver screenReceiver;
     private VignetteOverlayView dimOverlay;
     private LinearLayout blockOverlay;
     private TextView blockTitleTv;
     private TextView blockSubTv;
     private TextView blockTimerTv;
+    private TextView blockBtnTv;
     private WindowManager wm;
     private TimeControlIslandController island;
     private long lastAdultScanMs = 0L;
@@ -76,10 +84,24 @@ public class WellbeingAccessibilityService extends AccessibilityService {
     private final Runnable tickRunnable = new Runnable() {
         @Override
         public void run() {
-            evaluateForeground();
-            handler.postDelayed(this, 300L);
+            try {
+                if (screenOn) evaluateForeground();
+            } catch (Throwable ignored) {
+            } finally {
+                handler.removeCallbacks(this);
+                if (screenOn) handler.postDelayed(this, 500L);
+            }
         }
     };
+
+    private static final class QuietLinearLayout extends LinearLayout {
+        QuietLinearLayout(Context ctx) {
+            super(ctx);
+            setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        }
+        @Override public void sendAccessibilityEvent(int eventType) {}
+        @Override public boolean dispatchPopulateAccessibilityEvent(AccessibilityEvent event) { return false; }
+    }
 
     private static final class VignetteOverlayView extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -150,9 +172,46 @@ public class WellbeingAccessibilityService extends AccessibilityService {
     public void onServiceConnected() {
         super.onServiceConnected();
         instance = this;
+        screenOn = true;
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         island = new TimeControlIslandController(this, wm);
         reloadRules(this);
+
+        if (screenReceiver == null) {
+            screenReceiver = new BroadcastReceiver() {
+                @Override
+                public void onReceive(Context context, Intent intent) {
+                    String action = intent.getAction();
+                    long now = System.currentTimeMillis();
+                    if (Intent.ACTION_SCREEN_OFF.equals(action)) {
+                        screenOn = false;
+                        if (!currentPkg.isEmpty()) lastSeenMap.put(currentPkg, now);
+                        handler.removeCallbacks(tickRunnable);
+                    } else if (Intent.ACTION_SCREEN_ON.equals(action)) {
+                        screenOn = true;
+                        if (!currentPkg.isEmpty()) {
+                            Long last = lastSeenMap.get(currentPkg);
+                            if (last != null && (now - last) > WellbeingLogic.SESSION_GRACE_MS) {
+                                sessionStartMap.put(currentPkg, now);
+                            }
+                        }
+                        handler.removeCallbacks(tickRunnable);
+                        handler.post(tickRunnable);
+                    }
+                }
+            };
+            IntentFilter f = new IntentFilter();
+            f.addAction(Intent.ACTION_SCREEN_OFF);
+            f.addAction(Intent.ACTION_SCREEN_ON);
+            try {
+                if (Build.VERSION.SDK_INT >= 33) {
+                    registerReceiver(screenReceiver, f, Context.RECEIVER_NOT_EXPORTED);
+                } else {
+                    registerReceiver(screenReceiver, f);
+                }
+            } catch (Exception ignored) {}
+        }
+
         handler.removeCallbacks(tickRunnable);
         handler.post(tickRunnable);
     }
@@ -167,12 +226,18 @@ public class WellbeingAccessibilityService extends AccessibilityService {
         if (pkgCs == null) return;
         String pkg = pkgCs.toString();
         String cls = clsCs != null ? clsCs.toString() : "";
+        boolean isStateChanged = (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED);
+
+        // Ignora imediatamente eventos dos nossos próprios overlays (Dynamic Island / Tela de Bloqueio)
+        // ou mudanças de conteúdo internas do próprio Lida (causa raiz do piscar e do contador parado).
+        if (WellbeingLogic.isOwnOverlayOrNonActivityEvent(getPackageName(), pkg, cls, isStateChanged)) return;
+        if (cls.contains("Toast")) return;
 
         Set<String> imes = getActiveImePackages(this);
         if (WellbeingLogic.isTransientSystemPackage(pkg, imes)) return;
 
         long now = System.currentTimeMillis();
-        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+        if (isStateChanged
                 && blockSettingsGuard
                 && (strictModeUntil > now || hasAnyActiveCooldown(this, now))) {
             if (WellbeingLogic.isSensitiveSettingsWindow(pkg, cls)) {
@@ -183,33 +248,40 @@ public class WellbeingAccessibilityService extends AccessibilityService {
             }
         }
 
-        if (!pkg.equals(currentPkg)) {
+        // Apenas TYPE_WINDOW_STATE_CHANGED troca o app em primeiro plano (ou bind inicial se currentPkg estiver vazio)
+        boolean shouldSwitchPkg = isStateChanged || (currentPkg.isEmpty() && !pkg.equals(getPackageName()));
+        if (shouldSwitchPkg && !pkg.equals(currentPkg)) {
             if (!currentPkg.isEmpty()) lastSeenMap.put(currentPkg, now);
             currentPkg = pkg;
-            if (rulesMap.containsKey(pkg)) {
+            if (!pkg.equals(getPackageName())) {
                 Long last = lastSeenMap.get(pkg);
-                boolean newSession = last == null || (now - last) > WellbeingLogic.SESSION_GRACE_MS;
+                boolean newSession = !sessionStartMap.containsKey(pkg) || (last != null && (now - last) > WellbeingLogic.SESSION_GRACE_MS);
                 if (newSession) sessionStartMap.put(pkg, now);
+
                 WellbeingLogic.Rule r = rulesMap.get(pkg);
                 if (r != null && r.enabled && newSession && island != null && getCooldownUntil(this, pkg) <= now) {
-                    island.showAppEntrySummary(r.label, r.sessionLimitMin, r.dimDurationSec, r.dimEnabled);
+                    WellbeingLogic.DimResult initRes = WellbeingLogic.computeDimState(
+                            0L, queryDailyUsedSec(pkg), r, 0L, now, checkSchedule(schedulesMap.get(pkg)));
+                    if (!WellbeingLogic.DimResult.BLOCKED.equals(initRes.state)) {
+                        island.showAppEntryToast(resolveAppLabel(pkg), r, initRes);
+                    }
                 }
             }
             evaluateForeground();
         }
 
         // Filtro hardened e inalterável de conteúdo adulto (isenta WhatsApp, YouTube, Lida e sistema)
-        if (!WellbeingLogic.isAdultFilterExempt(pkg, imes) && (now - lastAdultScanMs) >= 450L) {
+        // Não executa de novo enquanto o app já estiver sob cooldown (mantém a tela de bloqueio 100% fixa).
+        if (!pkg.equals(getPackageName())
+                && pkg.equals(currentPkg)
+                && getCooldownUntil(this, currentPkg) <= now
+                && !WellbeingLogic.isAdultFilterExempt(currentPkg, imes)
+                && (now - lastAdultScanMs) >= 500L) {
             lastAdultScanMs = now;
             if (scanWindowForBlockedAdultContent()) {
-                setCooldownUntil(this, pkg, now + WellbeingLogic.ADULT_BLOCK_COOLDOWN_MS, "protection");
+                setCooldownUntil(this, currentPkg, now + WellbeingLogic.ADULT_BLOCK_COOLDOWN_MS, "protection");
                 removeDimOverlay();
-                performGlobalAction(GLOBAL_ACTION_BACK);
-                showOrUpdateBlockOverlay(
-                        "Bloqueio de proteção",
-                        "Conteúdo adulto bloqueado automaticamente",
-                        WellbeingLogic.ADULT_BLOCK_COOLDOWN_MS / 1000L
-                );
+                evaluateForeground();
             }
         }
     }
@@ -260,6 +332,10 @@ public class WellbeingAccessibilityService extends AccessibilityService {
     public void onDestroy() {
         instance = null;
         handler.removeCallbacks(tickRunnable);
+        if (screenReceiver != null) {
+            try { unregisterReceiver(screenReceiver); } catch (Exception ignored) {}
+            screenReceiver = null;
+        }
         removeDimOverlay();
         removeBlockOverlay();
         if (island != null) island.detach();
@@ -325,14 +401,17 @@ public class WellbeingAccessibilityService extends AccessibilityService {
 
         long coolUntil = getCooldownUntil(this, currentPkg);
         String coolReason = getCooldownReason(this, currentPkg);
+        String lang = Locale.getDefault().getLanguage();
         if (coolUntil > now) {
             long leftSec = (long) Math.ceil((coolUntil - now) / 1000.0);
             removeDimOverlay();
             if (island != null) island.update(null, true);
-            String title = "protection".equals(coolReason) ? "Bloqueio de proteção" : "App pausado";
+            String title = "protection".equals(coolReason)
+                    ? WellbeingLogic.tr(lang, "Bloqueio de proteção", "Protection block", "Bloqueo de protección")
+                    : WellbeingLogic.tr(lang, "App pausado", "App paused", "App pausada");
             String sub = "protection".equals(coolReason)
-                    ? "Conteúdo adulto bloqueado automaticamente"
-                    : ("Volte com calma quando o tempo zerar");
+                    ? WellbeingLogic.tr(lang, "Conteúdo adulto bloqueado automaticamente", "Adult content blocked automatically", "Contenido adulto bloqueado automáticamente")
+                    : WellbeingLogic.tr(lang, "Volte com calma quando o tempo zerar", "Come back calmly when the timer ends", "Vuelve con calma cuando termine el tiempo");
             showOrUpdateBlockOverlay(title, sub, leftSec);
             return;
         }
@@ -341,11 +420,19 @@ public class WellbeingAccessibilityService extends AccessibilityService {
         if (rule == null || !rule.enabled) {
             removeDimOverlay();
             removeBlockOverlay();
-            if (island != null) island.update(null, false);
+            Long startObj = sessionStartMap.get(currentPkg);
+            long sessionStart = startObj != null ? startObj : now;
+            if (startObj == null) sessionStartMap.put(currentPkg, now);
+            long sessionSec = Math.max(0L, (now - sessionStart) / 1000L);
+            if (island != null) {
+                island.update(island.buildDefaultAppTimeItem(currentPkg, resolveAppLabel(currentPkg), sessionSec), false);
+            }
             return;
         }
 
-        long sessionStart = sessionStartMap.getOrDefault(currentPkg, now);
+        Long startObj = sessionStartMap.get(currentPkg);
+        long sessionStart = startObj != null ? startObj : now;
+        if (startObj == null) sessionStartMap.put(currentPkg, now);
         long sessionSec = Math.max(0L, (now - sessionStart) / 1000L);
         long dailySec = queryDailyUsedSec(currentPkg);
         boolean inSchedule = checkSchedule(schedulesMap.get(currentPkg));
@@ -360,10 +447,11 @@ public class WellbeingAccessibilityService extends AccessibilityService {
             sessionStartMap.remove(currentPkg);
             removeDimOverlay();
             if (island != null) island.update(null, true);
+            String title = WellbeingLogic.tr(lang, "Tempo esgotado", "Time is up", "Tiempo agotado");
             String sub = "schedule".equals(res.reason)
-                    ? (rule.label + " bloqueado neste horário")
-                    : (rule.label + " atingiu o limite");
-            showOrUpdateBlockOverlay("Tempo esgotado", sub, res.cooldownLeftSec);
+                    ? (rule.label + WellbeingLogic.tr(lang, " bloqueado neste horário", " blocked during this schedule", " bloqueada en este horario"))
+                    : (rule.label + WellbeingLogic.tr(lang, " atingiu o limite", " reached the limit", " alcanzó el límite"));
+            showOrUpdateBlockOverlay(title, sub, res.cooldownLeftSec);
         } else if (WellbeingLogic.DimResult.DIMMING.equals(res.state)) {
             removeBlockOverlay();
             float p = Math.min(1f, Math.max(0f, res.alpha / WellbeingLogic.MAX_DIM_ALPHA));
@@ -376,13 +464,31 @@ public class WellbeingAccessibilityService extends AccessibilityService {
         }
     }
 
+    private String resolveAppLabel(String pkg) {
+        if (pkg == null || pkg.isEmpty()) return "";
+        String cached = labelCache.get(pkg);
+        if (cached != null) return cached;
+        String label = pkg;
+        try {
+            PackageManager pm = getPackageManager();
+            CharSequence cs = pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0));
+            if (cs != null && cs.length() > 0) label = cs.toString();
+        } catch (Exception ignored) {}
+        labelCache.put(pkg, label);
+        return label;
+    }
+
     private void showOrUpdateBlockOverlay(String title, String sub, long leftSec) {
         if (wm == null) return;
+        String lang = Locale.getDefault().getLanguage();
+        String btnText = WellbeingLogic.tr(lang, "Voltar ao início", "Back to Home", "Volver al inicio");
         if (blockOverlay == null) {
-            blockOverlay = new LinearLayout(this);
+            blockOverlay = new QuietLinearLayout(this);
             blockOverlay.setOrientation(LinearLayout.VERTICAL);
             blockOverlay.setGravity(Gravity.CENTER);
-            blockOverlay.setBackgroundColor(Color.parseColor("#F507080C"));
+            blockOverlay.setBackgroundColor(Color.parseColor("#FA050608"));
+            blockOverlay.setClickable(true);
+            blockOverlay.setFocusable(true);
             int pad = dp(28);
             blockOverlay.setPadding(pad, pad, pad, pad);
 
@@ -404,7 +510,7 @@ public class WellbeingAccessibilityService extends AccessibilityService {
 
             blockTimerTv = new TextView(this);
             blockTimerTv.setTextColor(Color.parseColor("#F2C14E"));
-            blockTimerTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 42);
+            blockTimerTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 44);
             blockTimerTv.setTypeface(Typeface.DEFAULT_BOLD);
             blockTimerTv.setGravity(Gravity.CENTER);
             LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
@@ -412,24 +518,24 @@ public class WellbeingAccessibilityService extends AccessibilityService {
             tlp.topMargin = dp(24);
             blockOverlay.addView(blockTimerTv, tlp);
 
-            TextView btn = new TextView(this);
-            btn.setText("Voltar ao início");
-            btn.setTextColor(Color.BLACK);
-            btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-            btn.setTypeface(Typeface.DEFAULT_BOLD);
-            btn.setPadding(dp(26), dp(12), dp(26), dp(12));
+            blockBtnTv = new TextView(this);
+            blockBtnTv.setText(btnText);
+            blockBtnTv.setTextColor(Color.BLACK);
+            blockBtnTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+            blockBtnTv.setTypeface(Typeface.DEFAULT_BOLD);
+            blockBtnTv.setPadding(dp(26), dp(12), dp(26), dp(12));
             GradientDrawable bg = new GradientDrawable();
             bg.setColor(Color.WHITE);
             bg.setCornerRadius(dp(999));
-            btn.setBackground(bg);
-            btn.setOnClickListener(v -> {
+            blockBtnTv.setBackground(bg);
+            blockBtnTv.setOnClickListener(v -> {
                 removeBlockOverlay();
                 performGlobalAction(GLOBAL_ACTION_HOME);
             });
             LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             blp.topMargin = dp(32);
-            blockOverlay.addView(btn, blp);
+            blockOverlay.addView(blockBtnTv, blp);
 
             WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
                     WindowManager.LayoutParams.MATCH_PARENT,
@@ -448,16 +554,27 @@ public class WellbeingAccessibilityService extends AccessibilityService {
                 return;
             }
         }
-        if (blockTitleTv != null) blockTitleTv.setText(title);
-        if (blockSubTv != null) blockSubTv.setText(sub);
+        setTextIfChanged(blockTitleTv, title);
+        setTextIfChanged(blockSubTv, sub);
+        setTextIfChanged(blockBtnTv, btnText);
         if (blockTimerTv != null) {
+            String timerStr;
             if (leftSec > 0) {
                 long m = leftSec / 60L;
                 long s = leftSec % 60L;
-                blockTimerTv.setText(String.format(Locale.US, "%02d:%02d", m, s));
+                timerStr = String.format(Locale.US, "%02d:%02d", m, s);
             } else {
-                blockTimerTv.setText("Bloqueado");
+                timerStr = WellbeingLogic.tr(lang, "Bloqueado", "Blocked", "Bloqueada");
             }
+            setTextIfChanged(blockTimerTv, timerStr);
+        }
+    }
+
+    private static void setTextIfChanged(TextView tv, String text) {
+        if (tv == null || text == null) return;
+        CharSequence cur = tv.getText();
+        if (cur == null || !text.equals(cur.toString())) {
+            tv.setText(text);
         }
     }
 
@@ -468,6 +585,7 @@ public class WellbeingAccessibilityService extends AccessibilityService {
             blockTitleTv = null;
             blockSubTv = null;
             blockTimerTv = null;
+            blockBtnTv = null;
         }
     }
 

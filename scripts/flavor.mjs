@@ -54,6 +54,8 @@ if (fileURLToPath(import.meta.url) === process.argv[1]) {
       const j = JSON.parse(t);
       j.appId = 'io.github.dasilvasauro.lida.launcher';
       j.appName = 'Lida Launcher';
+      if (j.android) j.android.backgroundColor = '#000000';
+      if (j.plugins?.SplashScreen) j.plugins.SplashScreen.backgroundColor = '#000000';
       return `${JSON.stringify(j, null, 2)}\n`;
     });
     const lres = file('android/app/src/launcher/res');

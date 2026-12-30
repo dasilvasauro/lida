@@ -107,4 +107,35 @@ public class WellbeingLogicTest {
         assertFalse(WellbeingLogic.isAdultFilterExempt("com.android.chrome", imes));
         assertFalse(WellbeingLogic.isAdultFilterExempt("com.sec.android.app.sbrowser", imes));
     }
+
+    @Test
+    public void testOwnOverlayEventsIgnoredPreventingBlinkLoop() {
+        String myPkg = "io.github.dasilvasauro.lida.launcher";
+        // Overlays e views internas nunca podem mudar currentPkg (evita piscar e congelamento!)
+        assertTrue(WellbeingLogic.isOwnOverlayOrNonActivityEvent(myPkg, myPkg, "android.widget.LinearLayout", true));
+        assertTrue(WellbeingLogic.isOwnOverlayOrNonActivityEvent(myPkg, myPkg, "android.widget.FrameLayout", true));
+        assertTrue(WellbeingLogic.isOwnOverlayOrNonActivityEvent(myPkg, myPkg, "android.widget.TextView", true));
+        assertTrue(WellbeingLogic.isOwnOverlayOrNonActivityEvent(myPkg, myPkg, "io.github.dasilvasauro.lida.TimeControlIslandController$StageView", true));
+        assertTrue(WellbeingLogic.isOwnOverlayOrNonActivityEvent(myPkg, myPkg, "", true));
+        // Mudanças de conteúdo dentro do próprio Lida também não devem alternar currentPkg
+        assertTrue(WellbeingLogic.isOwnOverlayOrNonActivityEvent(myPkg, myPkg, "io.github.dasilvasauro.lida.MainActivity", false));
+        // Retorno real para uma Activity do Lida é reconhecido
+        assertFalse(WellbeingLogic.isOwnOverlayOrNonActivityEvent(myPkg, myPkg, "io.github.dasilvasauro.lida.MainActivity", true));
+        assertFalse(WellbeingLogic.isOwnOverlayOrNonActivityEvent(myPkg, myPkg, "io.github.dasilvasauro.lida.WidgetBindActivity", true));
+        // Apps externos não são filtrados por este método
+        assertFalse(WellbeingLogic.isOwnOverlayOrNonActivityEvent(myPkg, "com.goodreads", "android.widget.LinearLayout", false));
+        assertFalse(WellbeingLogic.isOwnOverlayOrNonActivityEvent(myPkg, "com.android.chrome", "org.chromium.chrome.browser.ChromeTabbedActivity", true));
+    }
+
+    @Test
+    public void testGalaxyS10eStatusBarVerticalAlignment() {
+        // S10e (status bar ~117px com furo de câmera, pílula 66px): centro alinhado próximo a 59.5% (70px)
+        int s10eTop = WellbeingLogic.computeCompactStatusBarTopY(117, 66, 84, 6);
+        assertEquals(37, s10eTop);
+        // Tela comum sem furo (status bar 72px, pílula 60px): centralizado em 50% (36px)
+        int stdTop = WellbeingLogic.computeCompactStatusBarTopY(72, 60, 84, 6);
+        assertEquals(6, stdTop);
+        // Valores seguros
+        assertEquals(6, WellbeingLogic.computeCompactStatusBarTopY(0, 60, 84, 6));
+    }
 }

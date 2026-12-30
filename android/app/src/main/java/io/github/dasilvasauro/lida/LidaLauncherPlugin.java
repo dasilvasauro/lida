@@ -198,16 +198,16 @@ public class LidaLauncherPlugin extends Plugin {
         }
         act.runOnUiThread(() -> {
             try {
+                android.view.View wv = bridge != null ? bridge.getWebView() : null;
                 if (show) {
                     act.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER);
-                    if (bridge != null && bridge.getWebView() != null) {
-                        bridge.getWebView().setBackgroundColor(Color.TRANSPARENT);
-                    }
+                    LidaRestPlugin.paintSystemBarSurfaces(act, wv, null, true, null);
                     if (Build.VERSION.SDK_INT >= 31) {
                         act.getWindow().setBackgroundBlurRadius(blurRadius);
                     }
                 } else {
                     act.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER);
+                    LidaRestPlugin.paintSystemBarSurfaces(act, wv, null, false, null);
                     if (Build.VERSION.SDK_INT >= 31) {
                         act.getWindow().setBackgroundBlurRadius(0);
                     }
