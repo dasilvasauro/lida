@@ -69,7 +69,7 @@ if (fileURLToPath(import.meta.url) === process.argv[1]) {
         if (t.includes('category.HOME')) return t;
         let out = t.replace(
           'android:name=".MainActivity"',
-          'android:name=".MainActivity"\n            android:excludeFromRecents="true"\n            android:stateNotNeeded="true"\n            android:clearTaskOnLaunch="true"',
+          'android:name=".MainActivity"\n            android:excludeFromRecents="true"\n            android:alwaysRetainTaskState="true"\n            android:resumeWhilePausing="true"',
         );
         out = out.replace(
           '<category android:name="android.intent.category.LAUNCHER" />',

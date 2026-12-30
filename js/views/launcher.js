@@ -17,7 +17,7 @@ import { pomoState, taskTimer } from './focus.js';
 import { loadPomo, loadTimers, loadStopwatch } from '../core/toolkit.js';
 import { loadPagesConfig, savePagesConfig, activePagesList, movePage, togglePageHidden, ALL_PAGES } from '../core/launcher-pages.js';
 import { openRestScreen, isRestOpen, setRestWallpaperUrl } from './rest.js';
-import { loadRestPrefs, hasRestLockConfigured } from '../core/rest.js';
+import { loadRestPrefs, hasRestLockConfigured, syncRestNativeConfig } from '../core/rest.js';
 import { needsOnboarding, openOnboarding } from './onboarding.js';
 import { call, isNative, plugin } from '../native.js';
 import { taskList, bindTasks, onLongPress } from './tasks.js';
@@ -518,12 +518,61 @@ export function mountLauncherShell() {
       }
     });
     window.addEventListener('lida:achievement', (e) => showAchievement(e.detail || {}));
-    window.addEventListener('lida:home', () => { launcherCloseAppsDrawer(); closeOverlay(); launcherGoTo(getHomeIndex()); });
+
+    const playLauncherTransition = (cls, ms = 240) => {
+      const root = document.querySelector('.ln-root');
+      if (!root) return;
+      root.classList.remove('anim-home-return', 'anim-rest-zoom', 'anim-app-launch');
+      void root.offsetWidth;
+      root.classList.add(cls);
+      setTimeout(() => root.classList.remove(cls), ms);
+    };
+
+    let deferredRefreshT = 0;
+    const deferRefresh = (ms = 230) => {
+      clearTimeout(deferredRefreshT);
+      deferredRefreshT = setTimeout(() => {
+        paintHome();
+        scheduleMinuteTick();
+        refreshAmbientData();
+      }, ms);
+    };
+
+    let lastPowerEventAt = 0;
+    const handleHomeReturn = (fromApp = false) => {
+      launcherCloseAppsDrawer();
+      closeOverlay();
+      launcherGoTo(getHomeIndex());
+      if (fromApp) {
+        playLauncherTransition('anim-home-return', 220);
+        deferRefresh(230);
+      }
+    };
+
+    window.addEventListener('lida:home', (e) => handleHomeReturn(!!e.detail?.fromApp));
+    window.addEventListener('lida:return-from-app', () => {
+      launcherCloseAppsDrawer();
+      playLauncherTransition('anim-home-return', 220);
+      deferRefresh(230);
+    });
     window.addEventListener('lida:close-apps', () => launcherCloseAppsDrawer());
     window.addEventListener('lida:rest-changed', syncWidgets);
+    window.addEventListener('lida:rest-exit-zoom', () => playLauncherTransition('anim-rest-zoom', 250));
+    window.addEventListener('lida:power-rest', (e) => {
+      const nowMs = Date.now();
+      if (nowMs - lastPowerEventAt < 450) return;
+      lastPowerEventAt = nowMs;
+      const rp = loadRestPrefs();
+      if ((rp.powerRestMode && rp.powerRestMode !== 'off') || rp.lockOnScreenWake) {
+        openRestScreen({ startLocked: hasRestLockConfigured(rp), startAod: !!e.detail?.immediate });
+      }
+    });
     window.addEventListener('lida:system-screen-on', () => {
       const rp = loadRestPrefs();
-      if (rp.lockOnScreenWake && hasRestLockConfigured(rp)) openRestScreen({ startLocked: true });
+      const useWake = (rp.powerRestMode && rp.powerRestMode !== 'off') || rp.lockOnScreenWake;
+      if (useWake && hasRestLockConfigured(rp) && !isRestOpen()) {
+        openRestScreen({ startLocked: true });
+      }
     });
     window.addEventListener('resize', () => {
       if (!pagerEl) return;
@@ -532,9 +581,14 @@ export function mountLauncherShell() {
     });
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
-        paintHome();
-        scheduleMinuteTick();
-        refreshAmbientData();
+        const root = document.querySelector('.ln-root');
+        if (root && (root.classList.contains('anim-home-return') || root.classList.contains('anim-rest-zoom'))) {
+          deferRefresh(240);
+        } else {
+          paintHome();
+          scheduleMinuteTick();
+          refreshAmbientData();
+        }
       }
     });
     let idleTimer = 0;
@@ -558,6 +612,7 @@ export function mountLauncherShell() {
   }
 
   renderAllLauncherPages();
+  syncRestNativeConfig();
   refreshAmbientData();
   scheduleMinuteTick();
 

@@ -1,6 +1,7 @@
 package io.github.dasilvasauro.lida;
 
 import android.app.Activity;
+import android.app.ActivityOptions;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -24,6 +25,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
 import android.util.Base64;
+import android.view.View;
 import android.view.WindowManager;
 import android.widget.TextView;
 import com.getcapacitor.JSArray;
@@ -177,6 +179,39 @@ public class LidaLauncherPlugin extends Plugin {
             return;
         }
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        MainActivity.markExternalAppLaunch();
+        JSObject rect = call.getObject("rect");
+        Activity act = getActivity();
+        if (act != null) {
+            act.runOnUiThread(() -> {
+                try {
+                    View decor = act.getWindow().getDecorView();
+                    ActivityOptions opts;
+                    if (rect != null && rect.optInt("w", 0) > 0 && rect.optInt("h", 0) > 0) {
+                        opts = ActivityOptions.makeScaleUpAnimation(
+                                decor,
+                                Math.max(0, rect.optInt("x", 0)),
+                                Math.max(0, rect.optInt("y", 0)),
+                                Math.max(1, rect.optInt("w", 1)),
+                                Math.max(1, rect.optInt("h", 1)));
+                    } else {
+                        opts = ActivityOptions.makeCustomAnimation(act, android.R.anim.fade_in, android.R.anim.fade_out);
+                    }
+                    act.startActivity(i, opts.toBundle());
+                    ret.put("ok", true);
+                } catch (Exception e) {
+                    try {
+                        getContext().startActivity(i);
+                        ret.put("ok", true);
+                    } catch (Exception e2) {
+                        ret.put("ok", false);
+                        ret.put("reason", "error");
+                    }
+                }
+                call.resolve(ret);
+            });
+            return;
+        }
         try {
             getContext().startActivity(i);
             ret.put("ok", true);

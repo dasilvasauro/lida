@@ -65,27 +65,55 @@ export function closeRestScreen() {
   locked = false;
   dimmed = false;
   el.classList.remove('open');
-  setTimeout(() => el.remove(), 260);
+  el.classList.add('closing');
+  window.dispatchEvent(new CustomEvent('lida:rest-exit-zoom'));
+  setTimeout(() => el.remove(), 240);
   window.dispatchEvent(new CustomEvent('lida:rest-changed'));
   nativeRestore.finally(() => window.dispatchEvent(new CustomEvent('lida:rest-changed')));
 }
 
-export function openRestScreen({ startLocked = false } = {}) {
+function enterAodVisual(wrap, rp) {
+  if (!wrap || activeEl !== wrap) return;
+  dimmed = true;
+  wrap.classList.add('is-aod');
+  setNativeWindow({
+    awake: !!rp.caffeine,
+    dimScreen: true,
+    brightnessMode: rp.aodBrightnessMode || 'sensor',
+    brightness: Math.max(0.01, Math.min(1, (Number(rp.aodBrightnessPct) || 15) / 100)),
+    fullscreen: true,
+  });
+  clearInterval(driftTimer);
+  driftTimer = setInterval(() => {
+    const st = wrap.querySelector('[data-rest-stage]');
+    if (st && dimmed) {
+      const dx = Math.round((Math.random() - 0.5) * 18);
+      const dy = Math.round((Math.random() - 0.5) * 24);
+      st.style.transform = `translate(${dx}px, ${dy}px)`;
+    }
+  }, 45000);
+}
+
+export function openRestScreen({ startLocked = false, startAod = false } = {}) {
   if (activeEl) {
     const rp = loadRestPrefs();
-    setNativeWindow({ awake: !!rp.caffeine, dimScreen: false, fullscreen: true });
-    if (startLocked && hasRestLockConfigured(rp)) {
-      locked = true;
-      dimmed = false;
+    if (startAod) {
       clearTimeout(dimTimer);
-      clearTimeout(lockTimer);
+      enterAodVisual(activeEl, rp);
+    } else {
+      dimmed = false;
       clearInterval(driftTimer);
       activeEl.classList.remove('is-aod');
+      setNativeWindow({ awake: !!rp.caffeine, dimScreen: false, fullscreen: true });
+    }
+    if (startLocked && hasRestLockConfigured(rp)) {
+      locked = true;
+      clearTimeout(lockTimer);
       activeEl.classList.add('is-locked');
       const lb = activeEl.querySelector('[data-lock-badge]');
       if (lb) lb.hidden = false;
       updateSlideLabel(activeEl);
-      renderUnlockUi(activeEl, rp, { autoBio: true });
+      if (!startAod) renderUnlockUi(activeEl, rp, { autoBio: true });
     }
     return;
   }
@@ -127,10 +155,12 @@ export function openRestScreen({ startLocked = false } = {}) {
   // Entra sempre em fullscreen imersivo (mesmo se Cafeína estiver desligado)
   setNativeWindow({ awake: !!rp.caffeine, dimScreen: false, fullscreen: true });
 
-  // Botão Power fecha a Tela de Descanso por padrão; se lockOnScreenWake estiver ligado, mantém bloqueada
+  // Botão Power: fecha a Tela de Descanso apenas se o modo Power estiver desligado;
+  // caso contrário mantém aberta/bloqueada substituindo a tela de bloqueio padrão do Android.
   const onPower = () => {
     const cur = loadRestPrefs();
-    if (!cur.lockOnScreenWake || !hasRestLockConfigured(cur)) {
+    const keepOnPower = (cur.powerRestMode && cur.powerRestMode !== 'off') || cur.lockOnScreenWake;
+    if (!keepOnPower || !hasRestLockConfigured(cur)) {
       closeRestScreen();
       return;
     }
@@ -149,7 +179,15 @@ export function openRestScreen({ startLocked = false } = {}) {
   };
   const onWake = () => {
     const cur = loadRestPrefs();
-    if (activeEl === wrap) setNativeWindow({ awake: !!cur.caffeine, dimScreen: false, fullscreen: true });
+    if (activeEl === wrap) {
+      setNativeWindow({
+        awake: !!cur.caffeine,
+        dimScreen: dimmed,
+        brightnessMode: cur.aodBrightnessMode || 'sensor',
+        brightness: Math.max(0.01, Math.min(1, (Number(cur.aodBrightnessPct) || 15) / 100)),
+        fullscreen: true,
+      });
+    }
   };
   window.addEventListener('lida:system-screen-off', onPower);
   window.addEventListener('lida:system-screen-on', onWake);
@@ -203,36 +241,23 @@ export function openRestScreen({ startLocked = false } = {}) {
   const scheduleDim = () => {
     clearTimeout(dimTimer);
     if (rp.dimAfterSec > 0) {
-      dimTimer = setTimeout(() => {
-        if (!activeEl) return;
-        dimmed = true;
-        wrap.classList.add('is-aod');
-        setNativeWindow({
-          awake: !!rp.caffeine,
-          dimScreen: true,
-          brightnessMode: rp.aodBrightnessMode || 'sensor',
-          brightness: Math.max(0.01, Math.min(1, (Number(rp.aodBrightnessPct) || 15) / 100)),
-          fullscreen: true,
-        });
-        driftTimer = setInterval(() => {
-          const st = wrap.querySelector('[data-rest-stage]');
-          if (st && dimmed) {
-            const dx = Math.round((Math.random() - 0.5) * 18);
-            const dy = Math.round((Math.random() - 0.5) * 24);
-            st.style.transform = `translate(${dx}px, ${dy}px)`;
-          }
-        }, 45000);
-      }, rp.dimAfterSec * 1000);
+      dimTimer = setTimeout(() => enterAodVisual(wrap, loadRestPrefs()), rp.dimAfterSec * 1000);
     }
   };
 
-  scheduleDim();
+  if (startAod) {
+    enterAodVisual(wrap, rp);
+  } else {
+    scheduleDim();
+  }
   if (locked) {
     wrap.classList.add('is-locked');
     const lb = wrap.querySelector('[data-lock-badge]');
     if (lb) lb.hidden = false;
     updateSlideLabel(wrap);
-    setTimeout(() => { if (activeEl === wrap && locked) renderUnlockUi(wrap, rp, { autoBio: true }); }, 140);
+    if (!startAod) {
+      setTimeout(() => { if (activeEl === wrap && locked) renderUnlockUi(wrap, rp, { autoBio: true }); }, 140);
+    }
   } else if (canLock && rp.lockAfterSec > 0) {
     lockTimer = setTimeout(() => {
       if (!activeEl) return;
@@ -625,7 +650,26 @@ function renderUnlockUi(wrap, rp, { autoBio = false } = {}) {
       btn.className = 'btn ghost small';
       btn.dataset.bio = '';
       btn.innerHTML = `${icon('fingerprint', 'sm')}Digital`;
-      const runBio = () => call('LidaRest', 'authenticateBiometric', { title: 'Lida Launcher', cancel: 'Usar senha' }).then((r) => { if (r?.ok) onSuccess(); }).catch(() => {});
+      const runBio = () => {
+        const bgEl = wrap.querySelector('.ln-rest-bg');
+        const prevBg = bgEl?.style.backgroundImage || '';
+        wrap.classList.add('is-bio-prompt');
+        if (bgEl && blurredWpUrl) bgEl.style.backgroundImage = `url('${blurredWpUrl.replace(/'/g, "\\'")}')`;
+        const restore = () => {
+          wrap.classList.remove('is-bio-prompt');
+          if (bgEl && prevBg !== bgEl.style.backgroundImage) bgEl.style.backgroundImage = prevBg;
+        };
+        call('LidaRest', 'authenticateBiometric', { title: 'Lida Launcher', cancel: 'Usar senha' })
+          .then((r) => {
+            if (r?.ok) {
+              wrap.classList.remove('is-bio-prompt');
+              onSuccess();
+            } else {
+              restore();
+            }
+          })
+          .catch(restore);
+      };
       btn.onclick = runBio;
       foot.insertBefore(btn, cancel);
       if (autoBio) runBio();

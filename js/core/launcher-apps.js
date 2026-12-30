@@ -102,9 +102,10 @@ export async function getAppIcons(packages) {
   return res?.icons || {};
 }
 
-export async function launchApp(packageName) {
+export async function launchApp(packageName, rect = null) {
   if (!isNative()) return { ok: false, reason: 'web' };
-  return (await call('LidaLauncher', 'launchApp', { packageName })) || { ok: false };
+  const payload = rect ? { packageName, rect } : { packageName };
+  return (await call('LidaLauncher', 'launchApp', payload)) || { ok: false };
 }
 
 export async function isDefaultLauncher() {

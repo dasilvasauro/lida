@@ -211,10 +211,18 @@ async function boot() {
   const opened = await personal.init(idb, key);
   if (res?.legacy) await importLegacy(res.legacy);
   if (res?.files) await saveCreds(idb, key, res.files);
-  if (app.mode === 'cloud') await startCloud(idb);
-  else if (app.mode === 'files') await startFiles(idb);
-  gate.closeGate();
-  start();
+  if (isLauncher() && !res) {
+    // No Launcher, inicia a tela inicial imediatamente com o IndexedDB local sem travar esperando rede!
+    gate.closeGate();
+    start();
+    if (app.mode === 'cloud') startCloud(idb);
+    else if (app.mode === 'files') startFiles(idb);
+  } else {
+    if (app.mode === 'cloud') await startCloud(idb);
+    else if (app.mode === 'files') await startFiles(idb);
+    gate.closeGate();
+    start();
+  }
   if (opened.rejected) toast(`${opened.rejected} registros com falha de integridade foram descartados${app.mode === 'cloud' ? ' e serão baixados de novo' : ''}.`);
 }
 

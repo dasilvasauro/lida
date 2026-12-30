@@ -180,7 +180,7 @@ function bindApps(el, cfg, ruleMap, updateCfg) {
   el.querySelectorAll('[data-pkg]').forEach((btn) => {
     const pkg = btn.dataset.pkg;
     const item = cfg.pinned.find((a) => a.packageName === pkg);
-    btn.onclick = () => tryLaunch(pkg, displayAppName(item));
+    btn.onclick = () => tryLaunch(pkg, displayAppName(item), btn);
     onLongPress(btn, () => openAppOptionsSheet(cfg, item, updateCfg));
   });
 
@@ -193,15 +193,39 @@ function bindApps(el, cfg, ruleMap, updateCfg) {
   });
 }
 
-async function tryLaunch(pkg, name) {
+async function tryLaunch(pkg, name, sourceEl = null) {
   if (!isNative()) return toast(`Abrir "${name}" (disponível no APK).`);
-  const res = await launchApp(pkg);
+  const lnRoot = document.querySelector('.ln-root');
+  if (sourceEl) sourceEl.classList.add('is-launching');
+  if (lnRoot) lnRoot.classList.add('anim-app-launch');
+
+  let rect = null;
+  try {
+    const target = sourceEl?.querySelector?.('.la-icon') || sourceEl;
+    const r = target?.getBoundingClientRect?.();
+    if (r && r.width > 0 && r.height > 0) {
+      const dpr = window.devicePixelRatio || 1;
+      rect = {
+        x: Math.round(r.left * dpr),
+        y: Math.round(r.top * dpr),
+        w: Math.round(r.width * dpr),
+        h: Math.round(r.height * dpr),
+      };
+    }
+  } catch { /* ignora */ }
+
+  const res = await launchApp(pkg, rect);
+  setTimeout(() => {
+    sourceEl?.classList.remove('is-launching');
+    lnRoot?.classList.remove('anim-app-launch');
+  }, 220);
+
   if (res && res.ok === false) {
     if (res.reason === 'blocked') {
       toast(`${name} está bloqueado agora${res.cooldownLeftSec ? ` (${formatDuration(res.cooldownLeftSec)})` : ''}.`);
     } else toast(`Não foi possível abrir ${name}.`);
   } else {
-    window.dispatchEvent(new CustomEvent('lida:close-apps'));
+    setTimeout(() => window.dispatchEvent(new CustomEvent('lida:close-apps')), 180);
   }
 }
 
@@ -255,7 +279,10 @@ function openFolderPopup(cfg, folder, ruleMap, updateCfg) {
   wrap.querySelectorAll('[data-fpkg]').forEach((b) => {
     const pkg = b.dataset.fpkg;
     const item = cfg.pinned.find((a) => a.packageName === pkg);
-    b.onclick = () => { close(); tryLaunch(pkg, displayAppName(item)); };
+    b.onclick = () => {
+      tryLaunch(pkg, displayAppName(item), b);
+      setTimeout(close, 160);
+    };
     onLongPress(b, () => { close(); openAppOptionsSheet(cfg, item, updateCfg); });
   });
 }

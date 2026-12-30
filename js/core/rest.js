@@ -6,6 +6,8 @@
 //   - Biometria (digital) opcional
 //   - 6 estilos de relógio (Digital, Analógico, Retrô, Escrito, Lidinho, Pop divertido)
 //   - Modo Cafeína (manter tela ligada), Always-On escurecido e fullscreen automático
+import { call, isNative } from '../native.js';
+
 const KEY = 'lida.rest.prefs.v1';
 
 export const REST_CLOCK_STYLES = [
@@ -31,7 +33,8 @@ export function defaultRestPrefs() {
     salt: '',
     autoEnterMin: 0, // 0 = só manual; >0 = entra após inatividade no launcher
     biometric: true, // desbloqueio opcional com digital (quando disponível no aparelho)
-    lockOnScreenWake: false, // opcional: ao religar a tela, abre a Tela de Descanso bloqueada
+    lockOnScreenWake: false, // legado (migrado para powerRestMode)
+    powerRestMode: 'off', // 'off' | 'wake' | 'immediate'
     blurPhoto: false, // por padrão a foto da Tela de Descanso aparece nítida, sem desfoque
     doubleTapRest: true, // dois toques em área vazia da tela inicial abrem o Descanso
     clockStyle: 'digital', // estilo do relógio
@@ -88,15 +91,24 @@ export function timeInWordsPt(hours, minutes) {
 
 export function loadRestPrefs() {
   try {
-    return { ...defaultRestPrefs(), ...JSON.parse(localStorage.getItem(KEY) || '{}') };
+    const raw = JSON.parse(localStorage.getItem(KEY) || '{}');
+    const merged = { ...defaultRestPrefs(), ...raw };
+    if (!raw.powerRestMode && raw.lockOnScreenWake === true) merged.powerRestMode = 'wake';
+    return merged;
   } catch {
     return defaultRestPrefs();
   }
 }
 
+export function syncRestNativeConfig(prefs = loadRestPrefs()) {
+  if (!isNative()) return Promise.resolve();
+  return call('LidaRest', 'syncRestConfig', { powerRestMode: prefs.powerRestMode || 'off' }).catch(() => {});
+}
+
 export function saveRestPrefs(patch) {
   const next = { ...loadRestPrefs(), ...patch };
   try { localStorage.setItem(KEY, JSON.stringify(next)); } catch { /* ignora */ }
+  syncRestNativeConfig(next);
   return next;
 }
 

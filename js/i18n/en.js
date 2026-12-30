@@ -2160,4 +2160,9 @@ export default {
   "StandBy · Flip": "StandBy · Flip",
   "StandBy · Solar": "StandBy · Solar",
   "StandBy · Duo": "StandBy · Duo",
+  'Ativar pelo botão Power': 'Trigger with Power button',
+  'Substitui a tela de bloqueio; na One UI, desative "Bloquear instantaneamente com tecla Lateral" para manter a digital': 'Replaces the lock screen; on One UI, turn off "Lock instantly with Side key" to keep fingerprint unlock',
+  'Desativado (padrão Android)': 'Off (Android default)',
+  'Ao religar a tela': 'When waking the screen',
+  'Always-On no 1º clique (2º apaga)': 'Always-On on 1st press (2nd turns off)',
 };

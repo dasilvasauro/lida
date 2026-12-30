@@ -1,25 +1,63 @@
 package io.github.dasilvasauro.lida;
 
 import android.content.BroadcastReceiver;
+import android.content.ComponentCallbacks2;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.PowerManager;
 import android.view.View;
 import android.view.ViewGroup;
+import android.webkit.WebView;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
 
+    private static volatile MainActivity liveInstance = null;
+    private static volatile boolean externalAppLaunched = false;
+
     private BroadcastReceiver screenOffReceiver;
+    private boolean wasStoppedWhileInteractive = false;
+
+    public static MainActivity getLiveInstance() {
+        return liveInstance;
+    }
+
+    public static void markExternalAppLaunch() {
+        externalAppLaunched = true;
+    }
 
     private boolean isLauncherFlavor() {
         return getPackageName().endsWith(".launcher");
     }
 
+    private boolean isScreenInteractive() {
+        try {
+            PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+            return pm == null || pm.isInteractive();
+        } catch (Exception ignored) {
+            return true;
+        }
+    }
+
+    private boolean handlePowerRestIntent(Intent intent) {
+        if (intent == null || !intent.getBooleanExtra("fromPowerRest", false)) return false;
+        boolean immediate = intent.getBooleanExtra("powerRestImmediate", false);
+        intent.removeExtra("fromPowerRest");
+        intent.removeExtra("powerRestImmediate");
+        LidaRestPlugin.setShowWhenLockedCompat(this, true);
+        if (bridge != null && bridge.getWebView() != null) {
+            final String js = "window.dispatchEvent(new CustomEvent('lida:power-rest',{detail:{immediate:" + immediate + "}}));";
+            bridge.getWebView().post(() -> bridge.getWebView().evaluateJavascript(js, null));
+        }
+        return true;
+    }
+
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        liveInstance = this;
         // Plugins próprios do Lida (v3 + Launcher) precisam ser registrados antes da ponte iniciar.
         registerPlugin(LidaWidgetPlugin.class);
         registerPlugin(LidaTimerPlugin.class);
@@ -38,32 +76,34 @@ public class MainActivity extends BridgeActivity {
             View wv = bridge != null ? bridge.getWebView() : null;
             LidaRestPlugin.paintSystemBarSurfaces(this, wv, "#000000", false, false);
 
-            // Remove barras de rolagem nativas da WebView (principalmente abaixo dos indicator dots)
+            // Remove barras de rolagem nativas da WebView e mantém o processo renderizador quente em memória
+            // (evita a tela preta de ~2s ao voltar de outro aplicativo para a Tela Inicial!)
             if (wv != null) {
                 wv.setHorizontalScrollBarEnabled(false);
                 wv.setVerticalScrollBarEnabled(false);
                 wv.setOverScrollMode(View.OVER_SCROLL_NEVER);
+                if (wv instanceof WebView) {
+                    WebView webView = (WebView) wv;
+                    if (Build.VERSION.SDK_INT >= 26) {
+                        webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
+                    }
+                    if (Build.VERSION.SDK_INT >= 23) {
+                        webView.getSettings().setOffscreenPreRaster(true);
+                    }
+                }
             }
             ViewGroup root = findViewById(android.R.id.content);
             if (root != null) LidaWidgetHostPlugin.initHost(this, root);
 
-            // Ao pressionar botão Power (tela apagando), sai da Tela de Descanso e restaura flags normais;
-            // ao religar a tela, avisa o JS para o modo opcional de tela de bloqueio.
+            // Intercepta tela apagando/ligando para o modo opcional de Tela de Descanso pelo botão Power.
             screenOffReceiver = new BroadcastReceiver() {
                 @Override
                 public void onReceive(Context context, Intent intent) {
                     String action = intent.getAction();
                     if (Intent.ACTION_SCREEN_OFF.equals(action)) {
-                        LidaRestPlugin.restoreNormalWindow(MainActivity.this, bridge != null ? bridge.getWebView() : null);
-                        if (bridge != null && bridge.getWebView() != null) {
-                            bridge.getWebView().post(() ->
-                                    bridge.getWebView().evaluateJavascript("window.dispatchEvent(new CustomEvent('lida:system-screen-off'));", null));
-                        }
+                        LidaRestPlugin.handleSystemScreenOff(MainActivity.this, MainActivity.this);
                     } else if (Intent.ACTION_SCREEN_ON.equals(action)) {
-                        if (bridge != null && bridge.getWebView() != null) {
-                            bridge.getWebView().post(() ->
-                                    bridge.getWebView().evaluateJavascript("window.dispatchEvent(new CustomEvent('lida:system-screen-on'));", null));
-                        }
+                        LidaRestPlugin.handleSystemScreenOn(MainActivity.this, MainActivity.this);
                     }
                 }
             };
@@ -75,15 +115,70 @@ public class MainActivity extends BridgeActivity {
             } else {
                 registerReceiver(screenOffReceiver, f);
             }
+
+            handlePowerRestIntent(getIntent());
         }
+    }
+
+    @Override
+    public void onPause() {
+        super.onPause();
+        // Enquanto a tela estiver ligada e o usuário estiver em outro app, mantém o compositor GPU
+        // do WebView ativo para que voltar ao Launcher seja instantâneo (0ms, zero tela preta!).
+        if (isLauncherFlavor() && isScreenInteractive() && bridge != null && bridge.getWebView() instanceof WebView) {
+            try {
+                ((WebView) bridge.getWebView()).onResume();
+            } catch (Exception ignored) {}
+        }
+    }
+
+    @Override
+    public void onStop() {
+        super.onStop();
+        if (isLauncherFlavor() && isScreenInteractive()) {
+            wasStoppedWhileInteractive = true;
+        }
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        if (isLauncherFlavor() && (externalAppLaunched || wasStoppedWhileInteractive)) {
+            externalAppLaunched = false;
+            wasStoppedWhileInteractive = false;
+            if (!LidaRestPlugin.isNativeRestOpen()) {
+                overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
+                if (bridge != null && bridge.getWebView() != null) {
+                    bridge.getWebView().post(() ->
+                            bridge.getWebView().evaluateJavascript("window.dispatchEvent(new CustomEvent('lida:return-from-app'));", null));
+                }
+            }
+        }
+    }
+
+    @Override
+    public void onTrimMemory(int level) {
+        // Impede o Android/One UI de descartar as texturas GPU da tela inicial ao trocar para outro app
+        if (isLauncherFlavor() && level <= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+            return;
+        }
+        super.onTrimMemory(level);
     }
 
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        if (isLauncherFlavor() && bridge != null && bridge.getWebView() != null) {
-            bridge.getWebView().post(() ->
-                    bridge.getWebView().evaluateJavascript("window.dispatchEvent(new CustomEvent('lida:home'));", null));
+        if (!isLauncherFlavor()) return;
+        if (handlePowerRestIntent(intent)) return;
+        boolean fromApp = externalAppLaunched || wasStoppedWhileInteractive;
+        externalAppLaunched = false;
+        wasStoppedWhileInteractive = false;
+        if (fromApp) {
+            overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
+        }
+        if (bridge != null && bridge.getWebView() != null) {
+            final String js = "window.dispatchEvent(new CustomEvent('lida:home',{detail:{fromApp:" + fromApp + "}}));";
+            bridge.getWebView().post(() -> bridge.getWebView().evaluateJavascript(js, null));
         }
     }
 
@@ -97,6 +192,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onDestroy() {
+        if (liveInstance == this) liveInstance = null;
         if (screenOffReceiver != null) {
             try {
                 unregisterReceiver(screenOffReceiver);
