@@ -9,6 +9,13 @@ import { icon } from '../ui/ui.js';
 import { isNative } from '../native.js';
 import { enterWithFiles, anyFilesProvider } from './cloudfiles.js';
 import { LANGS, lang, setLang } from '../core/i18n.js';
+import { isLauncher } from '../flavor.js';
+
+const logoSrc = () => (isLauncher() ? 'icons/launcher-192x192.png' : 'icons/pwa-192x192.png');
+const brandHeading = (size = 60) =>
+  isLauncher()
+    ? `<div class="ln-brand-row"><img class="gate-logo" src="${logoSrc()}" alt="" width="${size}" height="${size}"><h1>Lida</h1><span class="ln-badge-tag">Launcher</span></div>`
+    : `<img class="gate-logo" src="${logoSrc()}" alt="" width="${size}" height="${size}"><h1>Lida</h1>`;
 
 let host;
 function screen(html) {
@@ -19,7 +26,7 @@ function screen(html) {
   }
   host = document.getElementById('gate');
   host.hidden = false;
-  host.innerHTML = html.includes('data-intro') ? `<div class="gate-card">${html}</div>` : `<div class="gate-card"><img class="gate-logo" src="icons/pwa-192x192.png" alt="" width="60" height="60"><h1>Lida</h1>${html}</div>`;
+  host.innerHTML = html.includes('data-intro') ? `<div class="gate-card">${html}</div>` : `<div class="gate-card">${brandHeading(56)}${html}</div>`;
   host.querySelector('input')?.focus();
   return host;
 }
@@ -82,7 +89,7 @@ const SLIDES = [
 export function intro() {
   return new Promise((resolve) => {
     const h = screen(`<div class="intro" data-intro>
-      <div class="intro-brand"><img src="icons/pwa-192x192.png" alt="" width="32" height="32"><b>Lida</b></div>
+      <div class="intro-brand">${isLauncher() ? `<img src="${logoSrc()}" alt="" width="32" height="32"><b>Lida</b><span class="ln-badge-tag">Launcher</span>` : `<img src="${logoSrc()}" alt="" width="32" height="32"><b>Lida</b>`}</div>
       <div class="intro-track" data-track>${SLIDES.map((sl, i) => `<section class="intro-slide" aria-roledescription="slide" aria-label="${i + 1} de ${SLIDES.length}"><div class="intro-art">${sl.art}</div><h2>${sl.title}</h2><p>${sl.text}</p></section>`).join('')}</div>
       <div class="intro-dots" role="tablist">${SLIDES.map((_, i) => `<button type="button" role="tab" aria-label="Ir para ${i + 1}" data-dot="${i}"></button>`).join('')}</div>
       <div class="intro-actions"><button type="button" class="gate-link" data-skip>Pular</button><button type="button" class="btn primary" data-next>Próximo</button></div>

@@ -1,0 +1,166 @@
+// Testes unitários do Lida Launcher (base v3 completa).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+globalThis.localStorage ??= (() => {
+  const m = new Map();
+  return {
+    getItem: (k) => (m.has(k) ? m.get(k) : null),
+    setItem: (k, v) => m.set(k, String(v)),
+    removeItem: (k) => m.delete(k),
+    clear: () => m.clear(),
+  };
+})();
+globalThis.matchMedia ??= () => ({ matches: false, addEventListener: () => {} });
+
+const { FLAVOR, isLauncher, setLauncherForTest } = await import('../js/flavor.js');
+const { THEMES, isFreeTheme, FONTS, FONT_ORDER, resolveTheme, defaultGlassPrefs, WALLPAPER_PRESETS } = await import('../js/ui/theme.js');
+const { ALL_PAGES, defaultPagesConfig, movePage, togglePageHidden, activePagesList } = await import('../js/core/launcher-pages.js');
+const { parseNatural, normalizeSpokenPt, defaultDictionary, setAlias, removeAlias, learnFromTask, rejectSuggestion, listLearnedRules } = await import('../js/core/nlp.js');
+const { evaluateExpression, computeStopwatchMs, formatStopwatch, defaultPomo, tickPomo, loadAlarms, saveAlarms, addAlarm, toggleAlarm, deleteAlarm } = await import('../js/core/toolkit.js');
+const { defaultLibrary, addAppToLibrary, removeAppFromLibrary, renameApp, createFolder, moveAppToFolder, deleteFolder, visibleApps } = await import('../js/core/launcher-apps.js');
+const { defaultRule, computeDimState, isInSchedule, isStrictActive, MAX_DIM_ALPHA } = await import('../js/core/wellbeing.js');
+const { validateRestSecret, setRestLock, verifyRestSecret, hasRestLockConfigured } = await import('../js/core/rest.js');
+
+test('flavor: helpers do Launcher preservam comportamento padrão', () => {
+  assert.equal(typeof FLAVOR, 'string');
+  setLauncherForTest(true);
+  assert.equal(isLauncher(), true);
+  assert.equal(resolveTheme('sistema'), 'escurissimo');
+  setLauncherForTest(false);
+  assert.equal(isLauncher(), false);
+  assert.equal(resolveTheme('sistema'), 'grafite');
+});
+
+test('temas e fonte: Claríssimo, Escuríssimo e Nativa do celular', () => {
+  assert.equal(THEMES.clarissimo.bg, '#ffffff');
+  assert.equal(THEMES.escurissimo.bg, '#000000');
+  assert.equal(isFreeTheme('clarissimo'), true);
+  assert.equal(isFreeTheme('escurissimo'), true);
+  assert.equal(FONT_ORDER[0], 'sistema');
+  assert.ok(FONTS.sistema.name.includes('Nativa'));
+  assert.equal(defaultGlassPrefs().bgMode, 'rest');
+  assert.ok(Object.keys(WALLPAPER_PRESETS).length >= 5);
+});
+
+test('launcher-pages: ordenação e ocultação (sem ocultar hoje)', () => {
+  let cfg = defaultPagesConfig();
+  assert.ok(ALL_PAGES.length >= 7);
+  cfg = movePage(cfg, 'apps', -1);
+  assert.equal(cfg.order[0], 'apps');
+  cfg = togglePageHidden(cfg, 'hoje');
+  assert.equal(cfg.hidden.includes('hoje'), false);
+  cfg = togglePageHidden(cfg, 'loja');
+  assert.equal(cfg.hidden.includes('loja'), true);
+  assert.equal(activePagesList(cfg).some((p) => p.id === 'loja'), false);
+});
+
+test('nlp: português natural, voz falada e aprendizado com rejeição', () => {
+  assert.equal(normalizeSpokenPt('amanhã às dez e meia urgente'), 'amanhã às 10:30 urgente');
+  let r = parseNatural('pagar aluguel todo dia 5 de todo mês', { today: '2026-12-10' });
+  assert.equal(r.recurrence?.type, 'monthly');
+  assert.equal(r.recurrence?.dayOfMonth, 5);
+
+  r = parseNatural('reunião amanhã 14h p1 #Trabalho', {
+    today: '2026-12-10',
+    projects: [{ id: 'proj1', name: 'Trabalho' }],
+    tags: [],
+  });
+  assert.equal(r.due, '2026-12-11');
+  assert.equal(r.time, '14:00');
+  assert.equal(r.priority, 'P1');
+  assert.equal(r.projectId, 'proj1');
+
+  let dict = defaultDictionary();
+  dict = setAlias(dict, 'academia', { time: '07:00', priority: 'P2' });
+  const r2 = parseNatural('academia hoje', { today: '2026-12-10', dictionary: dict });
+  assert.equal(r2.time, '07:00');
+  assert.equal(r2.priority, 'P2');
+  dict = removeAlias(dict, 'academia');
+
+  dict = learnFromTask(dict, { title: 'meditar', time: '06:30' });
+  dict = learnFromTask(dict, { title: 'meditar', time: '06:30' });
+  dict = learnFromTask(dict, { title: 'meditar', time: '06:30' });
+  assert.ok(listLearnedRules(dict).some((x) => x.token === 'meditar'));
+  dict = rejectSuggestion(dict, 'meditar', 'time');
+  assert.equal(listLearnedRules(dict).some((x) => x.token === 'meditar'), false);
+});
+
+test('toolkit: calculadora, cronômetro com startedAt=0, pomodoro e alarmes', () => {
+  localStorage.clear();
+  assert.equal(evaluateExpression('2 + 3 * 4'), 14);
+  assert.equal(evaluateExpression('sqrt(81)'), 9);
+  assert.equal(evaluateExpression('10 / 0'), null);
+
+  assert.equal(computeStopwatchMs({ running: true, elapsedMs: 500, startedAt: 0 }, 1500), 2000);
+  assert.equal(formatStopwatch(65430), '01:05.43');
+
+  const p = tickPomo({ ...defaultPomo(), running: true, remainingSec: 1 }, 1);
+  assert.equal(p.phase, 'break');
+
+  const a = addAlarm([], { time: '07:30', label: 'Acordar' });
+  assert.equal(a.length, 1);
+  const toggled = toggleAlarm(a, a[0].id);
+  assert.equal(toggled[0].enabled, false);
+  saveAlarms(toggled);
+  assert.equal(loadAlarms().length, 1);
+  assert.equal(deleteAlarm(toggled, a[0].id).length, 0);
+});
+
+test('launcher-apps: pastas, renomear estilo Niagara e remoção', () => {
+  let lib = defaultLibrary();
+  lib = addAppToLibrary(lib, { packageName: 'com.whatsapp', label: 'WhatsApp' });
+  lib = renameApp(lib, 'com.whatsapp', 'Comunicação');
+  assert.equal(visibleApps(lib)[0].displayName, 'Comunicação');
+  lib = createFolder(lib, 'Social');
+  const fid = lib.folders[0].id;
+  lib = moveAppToFolder(lib, 'com.whatsapp', fid);
+  assert.equal(lib.apps[0].folderId, fid);
+  lib = deleteFolder(lib, fid);
+  assert.equal(lib.apps[0].folderId, null);
+  lib = removeAppFromLibrary(lib, 'com.whatsapp');
+  assert.equal(lib.apps.length, 0);
+});
+
+test('wellbeing: escurecimento gradual, bloqueio, agenda e modo estrito', () => {
+  const rule = { ...defaultRule('com.social', 'Social'), sessionLimitMin: 10, dimDurationSec: 60, cooldownMin: 15 };
+  assert.equal(computeDimState({ sessionElapsedSec: 300, dailyUsedSec: 300, rule }).state, 'ok');
+  const mid = computeDimState({ sessionElapsedSec: 570, dailyUsedSec: 570, rule });
+  assert.equal(mid.state, 'dimming');
+  assert.ok(mid.alpha > 0.4 && mid.alpha < MAX_DIM_ALPHA);
+  assert.equal(computeDimState({ sessionElapsedSec: 600, dailyUsedSec: 600, rule }).state, 'blocked');
+  assert.equal(isInSchedule([{ start: '23:00', end: '07:00', days: [1] }], new Date('2026-12-08T02:00:00')), true);
+  assert.equal(isStrictActive({ strictModeUntil: Date.now() + 5000 }), true);
+});
+
+test('rest: segurança independente (PIN 4–8, 3x3 e senha longa)', async () => {
+  localStorage.clear();
+  assert.equal(validateRestSecret('pin', '12').ok, false);
+  assert.equal(validateRestSecret('pin', '12345678').ok, true);
+  assert.equal(validateRestSecret('pattern', '0-1').ok, false);
+  assert.equal(validateRestSecret('pattern', '0-1-4-8').ok, true);
+  assert.equal(validateRestSecret('password', 'ab').ok, false);
+
+  const pinPrefs = await setRestLock('pin', '258096');
+  assert.equal(hasRestLockConfigured(pinPrefs), true);
+  assert.equal(await verifyRestSecret(pinPrefs, '258096'), true);
+  assert.equal(await verifyRestSecret(pinPrefs, '000000'), false);
+
+  const patPrefs = await setRestLock('pattern', '0-4-8');
+  assert.equal(await verifyRestSecret(patPrefs, '0-4-8'), true);
+  assert.equal(await verifyRestSecret(patPrefs, '0-1-2'), false);
+
+  const pwdPrefs = await setRestLock('password', 'minha frase secreta!');
+  assert.equal(await verifyRestSecret(pwdPrefs, 'minha frase secreta!'), true);
+  assert.equal(await verifyRestSecret(pwdPrefs, 'errada'), false);
+});
+
+test('importação dinâmica de settings e launcher sem erro TDZ circular', async () => {
+  const s = await import('../js/views/settings.js');
+  const l = await import('../js/views/launcher.js');
+  assert.ok(s.settingsView);
+  assert.equal(typeof l.mountLauncherShell, 'function');
+  assert.equal(typeof l.homeCoachMessage, 'function');
+  assert.ok(l.homeCoachMessage({ done: 0, total: 5, hour: 9, name: 'Bruno' }).includes('Bruno'));
+  assert.ok(l.homeCoachMessage({ done: 5, total: 5, hour: 17, name: 'Bruno' }).toLowerCase().includes('tranquilidade'));
+});

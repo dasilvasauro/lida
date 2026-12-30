@@ -1,5 +1,5 @@
 // Monta os arquivos da Release a partir do APK compilado e das Novidades e correções da versão.
-// Uso (no GitHub Actions, em tags v*): node scripts/release.mjs <versão> <apk> <apk-libre> <pasta de saída> [lida-linux.tar.gz]
+// Uso (no GitHub Actions, em tags v*): node scripts/release.mjs <versão> <apk> <apk-libre> <pasta de saída> [lida-linux.tar.gz] [apk-launcher]
 // Gera: lida.apk e lida-libre.apk (nomes fixos, para os links .../releases/latest/download/...), latest.json
 // (lido pelo atualizador do app, com os dois APKs) e release-notes.md (texto da Release). O versionCode
 // vem de android/version.properties. Falha se a versão não estiver no js/core/changelog.js: toda versão
@@ -9,7 +9,7 @@ import { readFileSync, writeFileSync, copyFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { CHANGELOG, KIND_LABEL } from '../js/core/changelog.js';
 
-const [version, apk, apkLibre, out, linuxPkg] = process.argv.slice(2);
+const [version, apk, apkLibre, out, linuxPkg, apkLauncher] = process.argv.slice(2);
 if (!version || !apk || !apkLibre || !out) {
   console.error('Uso: node scripts/release.mjs <versão> <apk> <apk-libre> <pasta>');
   process.exit(2);
@@ -44,6 +44,16 @@ if (linuxPkg) {
   copyFileSync(linuxPkg, join(out, 'lida-linux.tar.gz'));
 }
 const repo = process.env.GITHUB_REPOSITORY || 'dasilvasauro/lida';
+let launcher = null;
+if (apkLauncher) {
+  const b = readFileSync(apkLauncher);
+  launcher = {
+    apkLauncher: `https://github.com/${repo}/releases/download/v${version}/lida-launcher.apk`,
+    sha256Launcher: createHash('sha256').update(b).digest('hex'),
+    sizeLauncher: b.length,
+  };
+  copyFileSync(apkLauncher, join(out, 'lida-launcher.apk'));
+}
 const latest = {
   version,
   versionCode: Number(code),
@@ -55,10 +65,16 @@ const latest = {
   apkLibre: `https://github.com/${repo}/releases/download/v${version}/lida-libre.apk`,
   sha256Libre,
   sizeLibre: bytesL.length,
+  ...(launcher || {}),
   ...(linux || {}),
   items: entry.items,
 };
 writeFileSync(join(out, 'latest.json'), JSON.stringify(latest, null, 2));
-const notes = [`## ${entry.title}`, '', ...entry.items.map(([k, t]) => `- **${KIND_LABEL[k] || k}:** ${t}`), '', '| APK | Para quem | SHA-256 |', '|---|---|---|', `| [lida.apk](https://github.com/${repo}/releases/latest/download/lida.apk) | Com login Google (e também Dropbox, OneDrive, Nextcloud) | \`${sha256}\` |`, `| [lida-libre.apk](https://github.com/${repo}/releases/latest/download/lida-libre.apk) | Lida Libre: sem nada do Google | \`${sha256Libre}\` |`].join('\n');
+const rows = [
+  `| [lida.apk](https://github.com/${repo}/releases/latest/download/lida.apk) | Com login Google (e também Dropbox, OneDrive, Nextcloud) | \`${sha256}\` |`,
+  `| [lida-libre.apk](https://github.com/${repo}/releases/latest/download/lida-libre.apk) | Lida Libre: sem nada do Google | \`${sha256Libre}\` |`,
+];
+if (launcher) rows.push(`| [lida-launcher.apk](https://github.com/${repo}/releases/latest/download/lida-launcher.apk) | Lida Launcher: tela inicial completa para Android | \`${launcher.sha256Launcher}\` |`);
+const notes = [`## ${entry.title}`, '', ...entry.items.map(([k, t]) => `- **${KIND_LABEL[k] || k}:** ${t}`), '', '| APK | Para quem | SHA-256 |', '|---|---|---|', ...rows].join('\n');
 writeFileSync(join(out, 'release-notes.md'), notes + '\n');
 console.log(`Release ${version} (${code}): ${bytes.length} bytes, sha256 ${sha256}`);

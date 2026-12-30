@@ -1,9 +1,10 @@
 # Gera os APKs do Lida a cada push nas branches principais (e manualmente, em Actions > Android > Run workflow).
-# Duas variantes, lado a lado:
-#   google  lida.apk         login com Google + Firestore (e também a nuvem da pessoa)
-#   libre   lida-libre.apk   Lida Libre: sem nada do Google (id io.github.dasilvasauro.lida.libre)
+# Três variantes, lado a lado:
+#   google    lida.apk           login com Google + Firestore (e também a nuvem da pessoa)
+#   libre     lida-libre.apk     Lida Libre: sem nada do Google (id io.github.dasilvasauro.lida.libre)
+#   launcher  lida-launcher.apk  Lida Launcher: tela inicial completa (id io.github.dasilvasauro.lida.launcher)
 # Os APKs ficam em Actions > (execução) > Artifacts. Em tags "v*" (ex.: v3.0.0-alfa.15), viram também uma
-# Release com lida.apk, lida-libre.apk e latest.json (o app usa para se atualizar sozinho; ver scripts/release.mjs).
+# Release com lida.apk, lida-libre.apk, lida-launcher.apk e latest.json (o app usa para se atualizar sozinho; ver scripts/release.mjs).
 # A versão (versionName/versionCode) vem de android/version.properties (scripts/version.mjs).
 # Assinatura: com os segredos LIDA_KEYSTORE_* configurados, saem APKs de release assinados sempre com a
 # mesma chave (atualizam por cima da versão instalada). Sem eles, saem APKs de depuração.
@@ -29,7 +30,7 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        flavor: [google, libre]
+        flavor: [google, libre, launcher]
     env:
       # Fora de tag, o nome ganha "-dev.N" (compilação de teste); o versionCode é sempre o da versão.
       LIDA_DEV_BUILD: ${{ !startsWith(github.ref, 'refs/tags/v') && github.run_number || '' }}
@@ -72,15 +73,17 @@ jobs:
       # Login com Google no APK: precisa do google-services.json do Firebase (segredo GOOGLE_SERVICES_JSON).
       # Sem ele, o plugin de login sai do APK (senão o app fecharia ao abrir) e o login fica só na web.
       - name: Firebase (login com Google)
-        if: matrix.flavor == 'google'
+        if: matrix.flavor == 'google' || matrix.flavor == 'launcher'
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
-          node scripts/flavor.mjs google
+          node scripts/flavor.mjs "${{ matrix.flavor }}"
+          PKG="io.github.dasilvasauro.lida"
+          if [ "${{ matrix.flavor }}" = "launcher" ]; then PKG="io.github.dasilvasauro.lida.launcher"; fi
           if [ -n "$GOOGLE_SERVICES_JSON" ]; then
             printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
-            node -e "const j=require('./android/app/google-services.json'); const c=j.client.find(x=>x.client_info.android_client_info.package_name==='io.github.dasilvasauro.lida'); if(!c){console.error('google-services.json sem o app io.github.dasilvasauro.lida'); process.exit(1)} if(!(c.oauth_client||[]).some(o=>o.client_type===3)){console.error('google-services.json sem o cliente web (tipo 3): ative o login com Google no Firebase e baixe o arquivo de novo'); process.exit(1)} if(!(c.oauth_client||[]).some(o=>o.client_type===1)) console.log('::warning::Nenhuma impressão digital SHA-1 cadastrada no app Android do Firebase: o login com Google vai falhar.')"
-            echo "google-services.json configurado."
+            node -e "const pkg=process.argv[1]; const j=require('./android/app/google-services.json'); const c=j.client.find(x=>x.client_info.android_client_info.package_name===pkg); if(!c){console.error('google-services.json sem o app '+pkg); process.exit(1)} if(!(c.oauth_client||[]).some(o=>o.client_type===3)){console.error('google-services.json sem o cliente web (tipo 3): ative o login com Google no Firebase e baixe o arquivo de novo'); process.exit(1)} if(!(c.oauth_client||[]).some(o=>o.client_type===1)) console.log('::warning::Nenhuma impressão digital SHA-1 cadastrada no app Android do Firebase: o login com Google vai falhar.')" "$PKG"
+            echo "google-services.json configurado para $PKG."
           else
             echo "::warning::Segredo GOOGLE_SERVICES_JSON ausente: o APK sai sem login com Google (veja o README)."
             npm uninstall --no-save @capacitor-firebase/authentication
@@ -88,6 +91,13 @@ jobs:
 
       - name: Copiar o app para o projeto Android
         run: npm run android:sync
+
+      - name: Testes unitários Android (JUnit)
+        if: matrix.flavor == 'launcher'
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon testDebugUnitTest
 
       - name: Chave de assinatura
         id: keystore
@@ -153,14 +163,14 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/apks"
           if grep -q "signed=false" signed-*.txt; then echo "::warning::APKs de depuração: sem Release (configure os segredos LIDA_KEYSTORE_*)."; echo "ok=false" >> "$GITHUB_OUTPUT"; exit 0; fi
-          G=$(ls Lida-google-*.apk | head -1); L=$(ls Lida-libre-*.apk | head -1)
+          G=$(ls Lida-google-*.apk | head -1); L=$(ls Lida-libre-*.apk | head -1); N=$(ls Lida-launcher-*.apk | head -1)
           cd "$GITHUB_WORKSPACE"
           # Pacote do Linux (o app do Linux se atualiza com ele; o latest.json leva o SHA-256).
           mkdir -p "$RUNNER_TEMP/dist/lida"
           cp -r index.html alarm.html manifest.webmanifest css js fonts icons sounds desktop LICENSE "$RUNNER_TEMP/dist/lida/"
           find "$RUNNER_TEMP/dist" -name '__pycache__' -prune -exec rm -rf {} +
           tar -C "$RUNNER_TEMP/dist" -czf "$RUNNER_TEMP/lida-linux.tar.gz" lida
-          node scripts/release.mjs "${GITHUB_REF_NAME#v}" "$RUNNER_TEMP/apks/$G" "$RUNNER_TEMP/apks/$L" "$RUNNER_TEMP/release" "$RUNNER_TEMP/lida-linux.tar.gz"
+          node scripts/release.mjs "${GITHUB_REF_NAME#v}" "$RUNNER_TEMP/apks/$G" "$RUNNER_TEMP/apks/$L" "$RUNNER_TEMP/release" "$RUNNER_TEMP/lida-linux.tar.gz" "$RUNNER_TEMP/apks/$N"
           echo "ok=true" >> "$GITHUB_OUTPUT"
 
       - name: Release
@@ -170,6 +180,7 @@ jobs:
           files: |
             ${{ runner.temp }}/release/lida.apk
             ${{ runner.temp }}/release/lida-libre.apk
+            ${{ runner.temp }}/release/lida-launcher.apk
             ${{ runner.temp }}/release/lida-linux.tar.gz
             ${{ runner.temp }}/release/latest.json
           body_path: ${{ runner.temp }}/release/release-notes.md

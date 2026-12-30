@@ -10,6 +10,7 @@ def flavorFile = rootProject.file('flavor.properties')
 if (flavorFile.exists()) flavorFile.withInputStream { flavorProps.load(it) }
 def lidaFlavor = (flavorProps.getProperty('flavor') ?: System.getenv('LIDA_FLAVOR') ?: 'google').trim()
 def isLibre = lidaFlavor == 'libre' || lidaFlavor == 'fdroid'
+def isLauncher = lidaFlavor == 'launcher'
 
 // Versão: android/version.properties (gerado por scripts/version.mjs a partir do package.json).
 def versionProps = new Properties()
@@ -19,7 +20,7 @@ android {
     namespace = "io.github.dasilvasauro.lida"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId(isLibre ? "io.github.dasilvasauro.lida.libre" : "io.github.dasilvasauro.lida")
+        applicationId(isLibre ? "io.github.dasilvasauro.lida.libre" : isLauncher ? "io.github.dasilvasauro.lida.launcher" : "io.github.dasilvasauro.lida")
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode(versionProps.getProperty('versionCode') as int)
@@ -28,9 +29,10 @@ android {
         versionName(versionProps.getProperty('versionName') + (devBuild ? "-dev.${devBuild}" : ""))
         // Atualizador dentro do app (baixa a Release do GitHub). Desligado na variante do F-Droid.
         buildConfigField "boolean", "LIDA_UPDATER", (lidaFlavor == "fdroid" ? "false" : "true")
-        buildConfigField "String", "LIDA_FLAVOR", "\"${isLibre ? 'libre' : 'google'}\""
-        resValue "string", "app_name", (isLibre ? "Lida Libre" : "Lida")
-        resValue "string", "title_activity_main", (isLibre ? "Lida Libre" : "Lida")
+        buildConfigField "boolean", "LIDA_LAUNCHER", (isLauncher ? "true" : "false")
+        buildConfigField "String", "LIDA_FLAVOR", "\"${isLibre ? 'libre' : isLauncher ? 'launcher' : 'google'}\""
+        resValue "string", "app_name", (isLibre ? "Lida Libre" : isLauncher ? "Lida Launcher" : "Lida")
+        resValue "string", "title_activity_main", (isLibre ? "Lida Libre" : isLauncher ? "Lida Launcher" : "Lida")
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -77,6 +79,7 @@ dependencies {
     implementation project(':capacitor-android')
     // Sincronização com a nuvem da pessoa (Dropbox, OneDrive, WebDAV): HTTP com PROPFIND/MKCOL.
     implementation "com.squareup.okhttp3:okhttp:4.12.0"
+    implementation "androidx.biometric:biometric:1.1.0"
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"

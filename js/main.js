@@ -29,7 +29,10 @@ import { startTour, tourSeen } from './ui/tour.js';
 import { initSound } from './core/sound.js';
 import { grantPastTitles, itemsGiftText } from './core/game.js';
 import { app, personal, P, setPref } from './state.js';
-import { applyAppearance, storedAppearance, FONTS, THEMES } from './ui/theme.js';
+import { applyAppearance, storedAppearance, applyGlassPrefs, storedGlassPrefs, FONTS, THEMES } from './ui/theme.js';
+import { isLauncher } from './flavor.js';
+import { mountLauncherShell, launcherGoTo, launcherOpenOverlay, closeOverlay, launcherHasOverlay, rerenderLauncherDynamic } from './views/launcher.js';
+import { isRestOpen } from './views/rest.js';
 import { icon, initTips, toast, sheet, banner, morph, newTag } from './ui/ui.js';
 import { initPickers } from './ui/pickers.js';
 import { isNative, plugin, call } from './native.js';
@@ -86,6 +89,7 @@ const ls = {
 
 function appearance(a = storedAppearance()) {
   const r = applyAppearance(a);
+  if (isLauncher()) applyGlassPrefs(storedGlassPrefs());
   if (isNative()) {
     // Ícones da barra de status e da barra de navegação: claros no tema escuro, escuros no claro.
     // O SystemBars (núcleo do Capacitor 8) reaplica o estilo dele a cada mudança de configuração;
@@ -93,7 +97,9 @@ function appearance(a = storedAppearance()) {
     const style = r.scheme === 'dark' ? 'DARK' : 'LIGHT';
     call('SystemBars', 'setStyle', { style });
     call('StatusBar', 'setStyle', { style });
-    call('StatusBar', 'setBackgroundColor', { color: r.bg });
+    if (!(isLauncher() && storedGlassPrefs().bgMode === 'system')) {
+      call('StatusBar', 'setBackgroundColor', { color: r.bg });
+    }
   }
   return r;
 }
@@ -106,6 +112,11 @@ async function boot() {
   await loadDict();
   startDomTranslation();
   document.documentElement.classList.toggle('is-native', isNative()); // antes da aparência (tamanho padrão)
+  if (isLauncher() && isNative()) {
+    call('LidaLauncher', 'getSystemFont').then((f) => {
+      if (f?.family) document.documentElement.style.setProperty('--device-font', `'${String(f.family).replace(/['\\]/g, '')}'`);
+    }).catch(() => {});
+  }
   appearance();
   initTips();
   initHelp();
@@ -358,6 +369,55 @@ function newTask() {
 // Rotas: #hoje, #planejar (#entrada e #em-breve abrem as abas), #habitos, #loja, #ajustes, #tarefa-<id>.
 function route() {
   let h = location.hash.slice(1);
+  if (isLauncher()) {
+    const m = h.match(/^tarefa-(.+)$/);
+    if (m) {
+      history.replaceState(null, '', '#hoje');
+      setTimeout(() => openTask(decodeURIComponent(m[1])), 50);
+      h = 'hoje';
+    }
+    const sm = h.match(/^ajustes(?:-([a-z]+))?$/);
+    if (sm) {
+      current = 'ajustes';
+      launcherOpenOverlay('ajustes', sm[1] || '');
+      document.title = `${settingsView.title} · Lida Launcher`;
+      return;
+    }
+    if (h === 'bem-estar') {
+      current = 'bem-estar';
+      launcherOpenOverlay('bem-estar');
+      document.title = 'Bem-estar · Lida Launcher';
+      return;
+    }
+    const hm = h.match(/^hub(?:-([a-z]+))?$/);
+    if (hm) {
+      hubView.sec = hm[1] || '';
+      current = 'hub';
+      closeOverlay();
+      launcherGoTo('hub');
+      const target = document.querySelector('[data-inner="hub"]');
+      if (target) hubView.render(target);
+      return;
+    }
+    const pm = h.match(/^projeto-(.+)$/);
+    if (h === 'entrada' || h === 'em-breve' || h === 'projetos' || pm) {
+      planView.tab = pm ? 'projeto' : h;
+      if (pm) planView.pid = decodeURIComponent(pm[1]);
+      current = 'planejar';
+      closeOverlay();
+      launcherGoTo('planejar');
+      const target = document.querySelector('[data-inner="planejar"]');
+      if (target) planView.render(target);
+      return;
+    }
+    const pageIds = ['widgets', 'apps', 'hoje', 'toolkit', 'planejar', 'habitos', 'loja', 'hub', 'eu'];
+    const targetPage = pageIds.includes(h) ? h : 'hoje';
+    current = targetPage;
+    closeOverlay();
+    launcherGoTo(targetPage);
+    document.title = 'Lida Launcher';
+    return;
+  }
   const m = h.match(/^tarefa-(.+)$/);
   if (m) {
     history.replaceState(null, '', '#hoje');
@@ -434,6 +494,10 @@ window.addEventListener('resize', () => movePill());
 const viewOf = () => (document.body.classList.contains('is-board') && (current === 'hoje' || current === 'planejar') ? boardView : VIEWS[current]);
 
 function render(animate = false) {
+  if (isLauncher()) {
+    rerenderLauncherDynamic();
+    return;
+  }
   const el = document.getElementById('view');
   const y = window.scrollY;
   const v = viewOf();
@@ -624,8 +688,12 @@ function deepLinks() {
 }
 
 function start() {
-  shell();
-  updateNavMode();
+  if (isLauncher()) {
+    mountLauncherShell();
+  } else {
+    shell();
+    updateNavMode();
+  }
   initPickers();
   initChartTips();
   app.nav = (r) => (location.hash = r);
@@ -656,8 +724,8 @@ function start() {
   initUpdates();
   initAchievements();
   initAlarms();
-  if (app.firstRun && !tourSeen()) setTimeout(() => startTour(app.nav), 700);
-  else nudgeRecovery();
+  if (!isLauncher() && app.firstRun && !tourSeen()) setTimeout(() => startTour(app.nav), 700);
+  else if (!isLauncher()) nudgeRecovery();
   // Ao voltar para o app (ex.: depois de trocar o tema do sistema), reaplica as cores das barras.
   plugin('App')?.addListener?.('resume', () => appearance());
   runDay();
@@ -779,6 +847,25 @@ function nativeBack() {
   A.addListener('backButton', () => {
     const open = document.querySelector('.sheet-wrap.open, .pop-wrap.open, .reward-wrap.open, .focus-overlay.open, .sw-wrap.open');
     if (open) return document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    if (isLauncher()) {
+      if (isRestOpen()) return;
+      if (launcherHasOverlay()) {
+        if (current === 'ajustes' && settingsView.cat) {
+          history.replaceState(null, '', '#ajustes');
+          return launcherOpenOverlay('ajustes', '');
+        }
+        closeOverlay();
+        history.replaceState(null, '', '#hoje');
+        current = 'hoje';
+        return;
+      }
+      if (current !== 'hoje') {
+        history.replaceState(null, '', '#hoje');
+        current = 'hoje';
+        launcherGoTo('hoje');
+      }
+      return;
+    }
     if (current === 'ajustes' && settingsView.cat) return (location.hash = 'ajustes');
     if (current === 'hub') return (location.hash = hubView.sec ? 'hub' : 'eu');
     if (current !== 'hoje') return (location.hash = 'hoje');
@@ -911,8 +998,11 @@ Object.assign(app.actions, {
       app.sync = createSync(personal, { sid: app.sid, uid: app.me, idb: app.idb });
       await app.sync.start();
       toast('Conta conectada. Seus dados estão sendo enviados, já cifrados.');
-      shell();
-      updateNavMode();
+      if (isLauncher()) mountLauncherShell();
+      else {
+        shell();
+        updateNavMode();
+      }
       route();
     } catch (e) {
       toast('Não foi possível conectar: ' + (e.message || e.code));
@@ -920,8 +1010,11 @@ Object.assign(app.actions, {
   },
   // A sincronização mudou (conectou ou desconectou uma nuvem): refaz o topo e a tela.
   syncChanged() {
-    shell();
-    updateNavMode();
+    if (isLauncher()) mountLauncherShell();
+    else {
+      shell();
+      updateNavMode();
+    }
     route();
   },
   async signOut() {

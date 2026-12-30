@@ -19,4 +19,6 @@
     <string name="updated_title">Lida atualizado</string>
     <string name="updated_text">Toque para abrir a versão nova.</string>
     <string name="ch_alarm_quiet">Alarme tocando (sem som)</string>
+    <string name="wellbeing_accessibility_desc">Monitora o aplicativo aberto para aplicar escurecimento gradual e bloqueios definidos por você no Lida Launcher.</string>
+    <string name="device_admin_desc">Protege o Lida Launcher contra desinstalação acidental enquanto o controle de foco estiver ativo.</string>
 </resources>

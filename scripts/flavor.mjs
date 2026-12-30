@@ -2,16 +2,10 @@
 //   node scripts/flavor.mjs libre    sem Google nem Firebase (Releases do GitHub, IzzyOnDroid, Obtainium)
 //   node scripts/flavor.mjs fdroid   igual à libre e sem o atualizador dentro do app (F-Droid)
 //   node scripts/flavor.mjs google   só grava o flavor.properties (é o padrão do repositório)
+//   node scripts/flavor.mjs launcher Lida Launcher (tela inicial completa com ícone e permissões próprias)
 //
-// O que a Libre tira:
-//   - o plugin de login com Google (@capacitor-firebase/authentication) do package.json;
-//   - o plugin google-services do Gradle (blocos marcados com <google>);
-//   - a configuração do plugin no capacitor.config.json;
-//   - no www/ do APK: js/core/cloud.js vira um módulo vazio (sem SDK do Firebase) e js/firebase-config.js
-//     não vai junto (ver scripts/build-www.mjs).
-// fdroid tira também a permissão de instalar apps (blocos <updater> do AndroidManifest).
 // Mexe nos arquivos do repositório: use numa cópia de trabalho de build (Actions, F-Droid), não na sua.
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, cpSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -42,8 +36,8 @@ export function cloudStub(src) {
 
 if (fileURLToPath(import.meta.url) === process.argv[1]) {
   const flavor = process.argv[2];
-  if (!['google', 'libre', 'fdroid'].includes(flavor)) {
-    console.error('Uso: node scripts/flavor.mjs <google|libre|fdroid>');
+  if (!['google', 'libre', 'fdroid', 'launcher'].includes(flavor)) {
+    console.error('Uso: node scripts/flavor.mjs <google|libre|fdroid|launcher>');
     process.exit(2);
   }
   const file = (p) => join(ROOT, p);
@@ -55,7 +49,40 @@ if (fileURLToPath(import.meta.url) === process.argv[1]) {
   };
   writeFileSync(file('android/flavor.properties'), `# Gerado por scripts/flavor.mjs\nflavor=${flavor}\n`);
 
-  if (flavor !== 'google') {
+  if (flavor === 'launcher') {
+    edit('capacitor.config.json', (t) => {
+      const j = JSON.parse(t);
+      j.appId = 'io.github.dasilvasauro.lida.launcher';
+      j.appName = 'Lida Launcher';
+      return `${JSON.stringify(j, null, 2)}\n`;
+    });
+    const lres = file('android/app/src/launcher/res');
+    if (existsSync(lres)) {
+      cpSync(lres, file('android/app/src/main/res'), { recursive: true, force: true });
+    }
+    const patchPath = file('android/app/src/launcher/manifest-patch.xml');
+    if (existsSync(patchPath)) {
+      const patch = readFileSync(patchPath, 'utf8');
+      edit('android/app/src/main/AndroidManifest.xml', (t) => {
+        if (t.includes('category.HOME')) return t;
+        let out = t.replace(
+          'android:name=".MainActivity"',
+          'android:name=".MainActivity"\n            android:excludeFromRecents="true"\n            android:stateNotNeeded="true"\n            android:clearTaskOnLaunch="true"',
+        );
+        out = out.replace(
+          '<category android:name="android.intent.category.LAUNCHER" />',
+          '<category android:name="android.intent.category.LAUNCHER" />\n                <category android:name="android.intent.category.HOME" />\n                <category android:name="android.intent.category.DEFAULT" />',
+        );
+        out = out.replace('</manifest>', `${patch}\n</manifest>`);
+        const appPatchPath = file('android/app/src/launcher/app-patch.xml');
+        if (existsSync(appPatchPath)) {
+          const appPatch = readFileSync(appPatchPath, 'utf8');
+          out = out.replace('</application>', `${appPatch}\n    </application>`);
+        }
+        return out.replace('<manifest xmlns:android="http://schemas.android.com/apk/res/android">', '<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">');
+      });
+    }
+  } else if (flavor !== 'google') {
     edit('package.json', (t) => {
       const j = JSON.parse(t);
       delete j.devDependencies?.['@capacitor-firebase/authentication'];

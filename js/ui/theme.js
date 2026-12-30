@@ -13,6 +13,8 @@
 //                                     { bg, text, muted, dim, line, hover }
 // Todas as combinações de texto foram escolhidas para contraste legível (≥ 4.5:1 para text e muted).
 
+import { isLauncher } from '../flavor.js';
+
 const T = {
   grafite: {
     name: 'Grafite', scheme: 'dark',
@@ -29,6 +31,22 @@ const T = {
     accent: '#4f5fe8', onAccent: '#ffffff', g1: '#5b6cf0', g2: '#12a57f',
     pos: '#0e8f6a', neg: '#d64545', warn: '#a87a06',
     p0: '#d92d4c', p1: '#d4690f', p2: '#2f7fe0', p3: '#6b7382', p4: '#a4abb7',
+  },
+  clarissimo: {
+    name: 'Claríssimo', scheme: 'light',
+    bg: '#ffffff', surface: '#fafafa', surface2: '#f2f3f5', surface3: '#e7e9ee', line: '#e8eaef',
+    text: '#090b10', muted: '#525866', dim: '#8e95a5',
+    accent: '#18181b', onAccent: '#ffffff', g1: '#2563eb', g2: '#059669',
+    pos: '#059669', neg: '#dc2626', warn: '#b45309',
+    p0: '#dc2626', p1: '#d97706', p2: '#2563eb', p3: '#64748b', p4: '#94a3b8',
+  },
+  escurissimo: {
+    name: 'Escuríssimo', scheme: 'dark',
+    bg: '#000000', surface: '#060607', surface2: '#0f0f12', surface3: '#18181d', line: '#1a1a20',
+    text: '#f5f6f8', muted: '#9499a6', dim: '#545866',
+    accent: '#f5f6f8', onAccent: '#000000', g1: '#7c8cff', g2: '#4ade80',
+    pos: '#4ade80', neg: '#f87171', warn: '#fbbf24',
+    p0: '#ff5c7a', p1: '#ffa24a', p2: '#60a5fa', p3: '#8e95a5', p4: '#545866',
   },
   amoled: {
     name: 'AMOLED', scheme: 'dark', unlock: { level: 1 },
@@ -183,13 +201,13 @@ const T = {
 };
 
 export const THEMES = T;
-export const THEME_ORDER = ['sistema', 'grafite', 'claro', 'amoled', 'eletrico', 'suave', 'manteiga', 'marinho', 'darcula', 'cinza', 'aqua', 'rosa', 'laranja', 'tomate', 'matrix', 'edna', 'monocromo', 'amoledmono', 'bumblebee', 'tumbleweed', 'yaru'];
+export const THEME_ORDER = ['sistema', 'grafite', 'claro', 'clarissimo', 'escurissimo', 'amoled', 'eletrico', 'suave', 'manteiga', 'marinho', 'darcula', 'cinza', 'aqua', 'rosa', 'laranja', 'tomate', 'matrix', 'edna', 'monocromo', 'amoledmono', 'bumblebee', 'tumbleweed', 'yaru'];
 export const themeName = (id) => (id === 'sistema' ? 'Automático' : T[id]?.name || id);
-export const isFreeTheme = (id) => id === 'sistema' || id === 'grafite' || id === 'claro';
+export const isFreeTheme = (id) => id === 'sistema' || id === 'grafite' || id === 'claro' || id === 'clarissimo' || id === 'escurissimo';
 
-// Fontes embutidas no app (funcionam offline). A "fonte do sistema" saiu: no Android a WebView
-// não enxerga a fonte escolhida pelo usuário, então a opção não entregava o que prometia.
+// Fontes embutidas no app (funcionam offline) + fonte nativa do aparelho (detectada via Android no Launcher).
 export const FONTS = {
+  sistema: { name: 'Nativa do celular', stack: "var(--device-font, system-ui), -apple-system, 'SamsungOne', 'Roboto', sans-serif", note: 'Usa a fonte configurada no seu aparelho' },
   manrope: { name: 'Manrope', stack: "'Manrope', system-ui, sans-serif", note: 'Padrão do Lida' },
   inter: { name: 'Inter', stack: "'Inter', system-ui, sans-serif", note: 'Neutra, ótima em telas pequenas' },
   nunito: { name: 'Nunito', stack: "'Nunito', system-ui, sans-serif", note: 'Arredondada e amigável' },
@@ -199,7 +217,7 @@ export const FONTS = {
   // Retrô de terminal. Tem desenho pequeno: o tamanho base sobe para ficar legível.
   vt323: { name: 'VT323', stack: "'VT323', ui-monospace, monospace", note: 'Retrô, de terminal antigo' },
 };
-export const FONT_ORDER = ['manrope', 'inter', 'nunito', 'lexend', 'atkinson', 'lora', 'vt323'];
+export const FONT_ORDER = ['sistema', 'manrope', 'inter', 'nunito', 'lexend', 'atkinson', 'lora', 'vt323'];
 
 // Tamanho da interface: tudo no CSS é medido em rem a partir deste valor (texto, espaços, botões),
 // então a escolha muda o tamanho do app inteiro, não só da letra.
@@ -227,7 +245,11 @@ const ls = {
 };
 
 export const resolveTheme = (id) => {
-  if (id === 'sistema' || !T[id]) return matchMedia('(prefers-color-scheme: light)').matches ? 'claro' : 'grafite';
+  if (id === 'sistema' || !T[id]) {
+    const light = matchMedia('(prefers-color-scheme: light)').matches;
+    if (isLauncher()) return light ? 'clarissimo' : 'escurissimo';
+    return light ? 'claro' : 'grafite';
+  }
   return id;
 };
 
@@ -274,3 +296,64 @@ export const swatch = (id) => {
   const t = T[resolveTheme(id)];
   return `<span class="swatch" style="--sw-bg:${t.bg};--sw-s:${t.nav?.bg || t.surface2};--sw-a:${t.accent};--sw-g1:${t.g1};--sw-g2:${t.g2}" aria-hidden="true"><i></i><i></i><i></i></span>`;
 };
+
+/* ---------- Transparência, blur e papel de parede (Lida Launcher) ---------- */
+const GLASS_KEY = 'lida.launcher.glass';
+export const WALLPAPER_PRESETS = {
+  aurora: {
+    name: 'Aurora Noturna',
+    css: 'radial-gradient(ellipse at 18% 12%, rgba(99,102,241,.55), transparent 52%), radial-gradient(ellipse at 82% 28%, rgba(16,185,129,.42), transparent 50%), radial-gradient(ellipse at 50% 92%, rgba(56,189,248,.35), transparent 55%), linear-gradient(165deg, #0b1021 0%, #090b12 52%, #05070d 100%)',
+  },
+  indigo: {
+    name: 'Neblina Índigo',
+    css: 'radial-gradient(circle at 25% 20%, rgba(124,140,255,.52), transparent 55%), radial-gradient(circle at 75% 75%, rgba(168,85,247,.38), transparent 52%), linear-gradient(155deg, #10142c 0%, #090a14 100%)',
+  },
+  duna: {
+    name: 'Duna Quente',
+    css: 'radial-gradient(ellipse at 70% 18%, rgba(251,146,60,.48), transparent 50%), radial-gradient(ellipse at 22% 80%, rgba(244,63,94,.32), transparent 52%), linear-gradient(165deg, #211510 0%, #120c0c 100%)',
+  },
+  floresta: {
+    name: 'Floresta Escura',
+    css: 'radial-gradient(ellipse at 30% 18%, rgba(52,211,153,.38), transparent 50%), radial-gradient(ellipse at 80% 78%, rgba(20,184,166,.32), transparent 55%), linear-gradient(165deg, #071b16 0%, #050c0a 100%)',
+  },
+  minimal: {
+    name: 'Minimal Escuro',
+    css: 'radial-gradient(ellipse at 50% 0%, rgba(148,163,184,.22), transparent 60%), linear-gradient(180deg, #0b0d12 0%, #000000 100%)',
+  },
+};
+
+export function defaultGlassPrefs() {
+  return {
+    enabled: true,
+    bgMode: 'rest', // 'rest' | 'system' | 'solid'
+    blurPx: 22,
+    dimPct: 45,
+    preset: 'aurora',
+  };
+}
+
+export function storedGlassPrefs() {
+  try {
+    return { ...defaultGlassPrefs(), ...JSON.parse(ls.get(GLASS_KEY) || '{}') };
+  } catch {
+    return defaultGlassPrefs();
+  }
+}
+
+export function saveGlassPrefs(patch) {
+  const next = { ...storedGlassPrefs(), ...patch };
+  ls.set(GLASS_KEY, JSON.stringify(next));
+  return next;
+}
+
+export function applyGlassPrefs(p = storedGlassPrefs()) {
+  if (typeof document === 'undefined') return p;
+  const root = document.documentElement;
+  root.classList.toggle('ln-glass', !!p.enabled);
+  root.dataset.bgMode = p.bgMode || 'rest';
+  root.style.setProperty('--ln-blur', `${Math.max(4, Math.min(40, Number(p.blurPx) || 22))}px`);
+  root.style.setProperty('--ln-dim', `${Math.max(0, Math.min(85, Number(p.dimPct) ?? 45))}%`);
+  const preset = WALLPAPER_PRESETS[p.preset] || WALLPAPER_PRESETS.aurora;
+  root.style.setProperty('--ln-wp-preset', preset.css);
+  return p;
+}

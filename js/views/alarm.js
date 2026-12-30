@@ -18,6 +18,7 @@ const T = {
   task: L('Tarefa', 'Task', 'Tarea'),
   routine: L('Rotina', 'Routine', 'Rutina'),
   habit: L('Hábito', 'Habit', 'Hábito'),
+  standalone: L('Alarme', 'Alarm', 'Alarma'),
   done: L('Concluir', 'Complete', 'Completar'),
   doneHabit: L('Feito', 'Done', 'Hecho'),
   ignore: L('Ignorar', 'Dismiss', 'Ignorar'),
@@ -57,6 +58,8 @@ export async function completeFromAlarm(kind, ref) {
   } else if (kind === 'habit') {
     const h = S.byId.get(ref);
     if (h) await setCount(h, h.goal || 1);
+  } else if (kind === 'standalone') {
+    return;
   }
   toast(tr(T.completed));
 }
@@ -137,6 +140,7 @@ const syncNative = debounce(() => {
 export function initAlarms() {
   if (hasPlugin('LidaAlarm')) {
     personal.subscribe(syncNative);
+    if (typeof window !== 'undefined') window.addEventListener('lida:alarms-changed', syncNative);
     syncNative();
     return;
   }

@@ -9,6 +9,7 @@ import { goalTimeAvg } from '../core/streak.js';
 import { hhmm } from '../core/calendar.js';
 import { moodSrc } from './streak.js';
 import { t } from '../core/i18n.js';
+import { isLauncher } from '../flavor.js';
 
 const dur = (m) => {
   const h = Math.floor(m / 60);
@@ -18,6 +19,17 @@ const dur = (m) => {
 
 // s: streakInfo de agora (meta de hoje batida); min: minutos do dia em que a meta veio
 export function celebrateStreak(s, min) {
+  if (isLauncher()) {
+    window.dispatchEvent(new CustomEvent('lida:achievement', {
+      detail: {
+        kind: 'streak',
+        title: s.count === 1 ? t('Ofensiva acesa!') : t(`${fmtInt(s.count)} dias de ofensiva!`),
+        sub: t(`Meta batida às ${fmtTime(hhmm(min))}`),
+      },
+    }));
+    play('progress', { fraction: 1 });
+    return;
+  }
   if (document.querySelector('.sw-wrap')) return;
   const S = P();
   const avg = goalTimeAvg(S);

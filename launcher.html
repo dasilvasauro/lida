@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="pt-BR" data-launcher="1">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <title>Lida Launcher</title>
+  <meta name="description" content="Lida como tela inicial minimalista do Android, com todos os recursos do Lida, widgets, voz, tela de descanso e bem-estar digital.">
+  <meta name="theme-color" content="#000000">
+  <meta name="color-scheme" content="dark light">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Lida Launcher">
+  <script>window.__LIDA_LAUNCHER__=true;(function(){try{var p=JSON.parse(localStorage.getItem('lida.paint')||'null');if(!p)return;var r=document.documentElement;for(var k in p.vars)r.style.setProperty(k,p.vars[k]);r.style.colorScheme=p.scheme;r.dataset.scheme=p.scheme;var m=document.querySelector('meta[name=theme-color]');if(m)m.content=p.vars['--bg'];}catch(e){}})()</script>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/launcher-192x192.png" sizes="any">
+  <link rel="apple-touch-icon" href="icons/launcher-192x192.png">
+  <link rel="preload" href="fonts/manrope.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="css/app.css">
+  <link rel="stylesheet" href="css/launcher.css">
+</head>
+<body>
+  <div id="boot" aria-hidden="true"><img src="icons/launcher-192x192.png" alt="" width="76" height="76"></div>
+  <div id="gate" hidden></div>
+  <div id="app"></div>
+  <noscript>O Lida Launcher precisa de JavaScript.</noscript>
+  <script>
+    (function(){
+      function showBootErr(msg){
+        var b=document.getElementById('boot');if(b)b.remove();
+        var g=document.getElementById('gate');if(!g)return;
+        g.hidden=false;
+        g.innerHTML='<div class="gate-card"><div class="ln-brand-row"><img class="gate-logo" src="icons/launcher-192x192.png" alt="" width="56" height="56"><h1>Lida</h1><span class="ln-badge-tag">Launcher</span></div><p class="gate-lead"></p><button class="btn primary wide" onclick="location.reload()">Tentar de novo</button></div>';
+        g.querySelector('.gate-lead').textContent='Erro ao iniciar: '+String(msg||'erro desconhecido');
+      }
+      window.addEventListener('error',function(e){if(document.getElementById('boot'))showBootErr(e&&e.message||e);});
+      window.addEventListener('unhandledrejection',function(e){if(document.getElementById('boot'))showBootErr(e&&e.reason&&(e.reason.message||e.reason));});
+    })();
+  </script>
+  <script src="js/vendor/capacitor.js"></script>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

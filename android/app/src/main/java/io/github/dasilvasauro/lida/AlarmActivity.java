@@ -7,6 +7,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
 import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
+import android.media.AudioManager;
 import android.media.MediaPlayer;
 import android.net.Uri;
 import android.os.Build;
@@ -15,6 +17,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
@@ -36,6 +39,8 @@ public class AlarmActivity extends Activity {
     private boolean answered;
     private MediaPlayer player;
     private Vibrator vibrator;
+    private AudioManager audioManager;
+    private AudioFocusRequest focusRequest;
     private final Handler handler = new Handler(Looper.getMainLooper());
 
     @SuppressLint({ "SetJavaScriptEnabled", "AddJavascriptInterface" })
@@ -78,6 +83,7 @@ public class AlarmActivity extends Activity {
     }
 
     private void startSound(String tone) {
+        pauseBackgroundMedia();
         try {
             int res = getResources().getIdentifier("alarm_" + (tone == null ? "classico" : tone), "raw", getPackageName());
             if (res == 0) res = getResources().getIdentifier("alarm_classico", "raw", getPackageName());
@@ -117,6 +123,45 @@ public class AlarmActivity extends Activity {
         } catch (Exception ignored) {
             // sem vibração
         }
+        releaseAudioFocus();
+    }
+
+    private void pauseBackgroundMedia() {
+        try {
+            audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            if (audioManager == null) return;
+            AudioAttributes attrs = new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build();
+            if (Build.VERSION.SDK_INT >= 26) {
+                focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                        .setAudioAttributes(attrs)
+                        .setWillPauseWhenDucked(true)
+                        .build();
+                audioManager.requestAudioFocus(focusRequest);
+            } else {
+                audioManager.requestAudioFocus(null, AudioManager.STREAM_ALARM, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT);
+            }
+            if (audioManager.isMusicActive()) {
+                audioManager.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PAUSE));
+                audioManager.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PAUSE));
+            }
+        } catch (Exception ignored) {
+            // aparelho sem suporte a controle de mídia
+        }
+    }
+
+    private void releaseAudioFocus() {
+        try {
+            if (audioManager == null) return;
+            if (Build.VERSION.SDK_INT >= 26 && focusRequest != null) {
+                audioManager.abandonAudioFocusRequest(focusRequest);
+                focusRequest = null;
+            } else {
+                audioManager.abandonAudioFocus(null);
+            }
+        } catch (Exception ignored) {}
     }
 
     @Override

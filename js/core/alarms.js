@@ -71,5 +71,25 @@ export function upcoming(S = P(), { days = 7, from = nowMs() } = {}) {
       break;
     }
   }
+  // Alarmes independentes do Toolkit (compartilham os mesmos toques e alarm.html do Lida Normal)
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem('lida.toolkit.alarms') : null;
+    const standalone = raw ? JSON.parse(raw) : [];
+    for (const a of Array.isArray(standalone) ? standalone : []) {
+      if (!a || !a.enabled) continue;
+      const time = `${String(a.hour || 0).padStart(2, '0')}:${String(a.minute || 0).padStart(2, '0')}`;
+      const wd = Array.isArray(a.days) && a.days.length ? a.days : null;
+      for (let i = 0; i <= days; i++) {
+        const d = addDays(d0, i);
+        if (wd && !wd.includes(weekday(d))) continue;
+        const when = at(d, time);
+        if (when <= from - 30000) continue;
+        push(`standalone:${a.id}`, when, 'standalone', a.id, a.label || 'Alarme', '', a.tone, wd, time);
+        break;
+      }
+    }
+  } catch {
+    /* sem armazenamento */
+  }
   return out.sort((a, b) => a.at - b.at);
 }

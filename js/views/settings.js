@@ -1,10 +1,10 @@
 // Ajustes: conta, aparência, sons, vibração, lembretes e sobre.
 import { app, P, personal, displayName, setPref } from '../state.js';
-import { THEMES, THEME_ORDER, themeName, isFreeTheme, FONTS, FONT_ORDER, SIZES, applyAppearance, storedAppearance, swatch } from '../ui/theme.js';
+import { THEMES, THEME_ORDER, themeName, isFreeTheme, FONTS, FONT_ORDER, SIZES, applyAppearance, storedAppearance, swatch, storedGlassPrefs, saveGlassPrefs, applyGlassPrefs, WALLPAPER_PRESETS } from '../ui/theme.js';
 import { soundPrefs, setSoundPrefs, play, preview, PACKS, PACK_ORDER } from '../core/sound.js';
 import { hapticsOn, setHaptics, hapticsSupported, haptic } from '../ui/haptics.js';
 import * as notify from '../core/notify.js';
-import { isNative, hasPlugin, plugin } from '../native.js';
+import { isNative, hasPlugin, plugin, call } from '../native.js';
 import { googleAvailable } from '../core/cloud.js';
 import { esc, fmtInt, fmtDate, plural, LOC } from '../lib/util.js';
 import { icon, toast, confirmDialog, promptDialog, sheet, newTag } from '../ui/ui.js';
@@ -17,7 +17,9 @@ import { openSync, syncRowText } from './sync.js';
 import { connectFiles, reconnectFiles, disconnectFiles, anyFilesProvider } from './cloudfiles.js';
 import { providerName } from '../core/providers.js';
 import { checkUpdate, updaterAvailable } from './update.js';
-import { FLAVOR } from '../flavor.js';
+import { FLAVOR, isLauncher } from '../flavor.js';
+import { loadRestPrefs, saveRestPrefs, setRestLock, hasRestLockConfigured } from '../core/rest.js';
+import { wellbeingView } from './wellbeing.js';
 import { openExternal } from '../core/net.js';
 import { TONES, TONE_ORDER, MAX_ALARMS, alarmCount, alarmStyle, defaultTone } from '../core/alarms.js';
 import { testAlarm, nativeAlarms } from './alarm.js';
@@ -48,6 +50,10 @@ function lockLabel(id) {
 
 // Seções dos Ajustes (cada uma é uma página: #ajustes-<chave>).
 const CATS = {
+  launcher: { name: 'Launcher e visual', icon: 'apps', launcher: true, sub: () => 'Páginas, desfoque, papel de parede e configuração inicial' },
+  bemestar: { name: 'Bem-estar e limites', icon: 'shieldLock', launcher: true, sub: () => 'Tempo de uso, escurecimento e proteção contra burlas' },
+  descanso: { name: 'Tela de descanso', icon: 'moon', launcher: true, sub: () => 'Cafeína, Always-On e bloqueio independente' },
+  voz: { name: 'Voz e dicionário', icon: 'mic', launcher: true, sub: () => 'Atalhos inteligentes e aprendizado ao criar tarefas' },
   conta: { name: 'Conta e sincronização', icon: 'user', sub: () => (app.demo ? 'Modo demo' : `${app.mode === 'cloud' ? 'Conta Google' : app.mode === 'files' ? providerName(app.syncKind) : 'Somente neste aparelho'}${app.rwrap ? '' : ' · falta a chave de recuperação'}`) },
   aparencia: { name: 'Aparência e idioma', icon: 'palette', sub: () => `${themeName(storedAppearance().theme)} · ${FONTS[storedAppearance().font]?.name || ''} · ${LANGS[lang()]}` },
   jogo: { name: 'Jogo', icon: 'trophy', sub: () => 'Estilo de jogo, punições, dias de folga e meta da ofensiva' },
@@ -74,10 +80,12 @@ export const settingsView = {
     const sub = app.demo ? 'Modo demo: dados de exemplo, só neste navegador' : app.mode === 'cloud' ? app.user?.email || 'Conta Google' : app.mode === 'files' ? `${providerName(app.syncKind)}${app.syncAccount ? ` · ${app.syncAccount}` : ''}` : 'Somente neste aparelho';
     const requirePass = localStorage.getItem('lida.requirePass') === '1';
 
-    const cat = CATS[settingsView.cat] ? settingsView.cat : '';
+    const cat = CATS[settingsView.cat] && (!CATS[settingsView.cat].launcher || isLauncher()) ? settingsView.cat : '';
+    const gp = isLauncher() ? storedGlassPrefs() : null;
+    const rp = isLauncher() ? loadRestPrefs() : null;
     // Índice: o perfil, as seções (cada uma abre a sua página) e sair/bloquear.
     const rows = Object.entries(CATS)
-      .filter(([k]) => k !== 'foco' || isNative())
+      .filter(([k, c]) => (k !== 'foco' || isNative()) && (!c.launcher || isLauncher()))
       .map(([k, c]) => `<a class="set-row" href="#ajustes-${k}">${icon(c.icon)}<span class="grow">${c.name}<small>${esc(c.sub(S))}</small></span>${icon('right', 'sm')}</a>`)
       .join('');
     el.innerHTML = `
@@ -90,6 +98,7 @@ export const settingsView = {
         ${!app.demo ? `<button type="button" class="set-row danger-text" data-exit>${icon(app.mode === 'cloud' ? 'logout' : 'lock')}<span class="grow">${app.mode === 'cloud' ? 'Sair da conta' : 'Bloquear agora'}</span></button>` : ''}
         </div>
       </div>
+      ${isLauncher() ? launcherSettingsHtml(gp, rp) : ''}
       <section class="set-group" data-cat="conta"><h2>Conta</h2><div class="set-list">
         ${app.sync ? `<button type="button" class="set-row" data-syncrow>${icon('cloud')}<span class="grow">Sincronização<small>${esc(syncRowText() || '')}</small></span>${icon('right', 'sm')}</button>` : ''}
         ${!app.demo && app.mode === 'local' && googleAvailable() ? `<button type="button" class="set-row" data-connect>${icon('cloud')}<span class="grow">Conectar conta Google<small>Sincronize entre aparelhos. Os dados continuam cifrados com a sua senha.</small></span>${icon('right', 'sm')}</button>` : ''}
@@ -193,7 +202,7 @@ export const settingsView = {
       <section class="set-group" data-cat="sobre"><h2>Sobre</h2><div class="set-list">
         ${updaterAvailable() ? `<button type="button" class="set-row" data-checkupd>${icon('download')}<span class="grow">Procurar atualização<small>O Lida também procura sozinho, uma vez por dia</small></span>${icon('right', 'sm')}</button>` : ''}
         <button type="button" class="set-row" data-changelog>${icon('sparkles')}<span class="grow">Novidades e correções<small>O que mudou em cada versão</small></span>${icon('right', 'sm')}</button>
-        <div class="set-row"><span class="grow">${FLAVOR === 'libre' ? 'Lida Libre' : 'Lida'}<small>Versão ${esc(app.version)}${isNative() ? ' · Android' : ''}</small></span><span class="val">${plural(personal.stats().live, 'registro', 'registros')}</span></div>
+        <div class="set-row"><span class="grow">${FLAVOR === 'libre' ? 'Lida Libre' : FLAVOR === 'launcher' ? 'Lida Launcher' : 'Lida'}<small>Versão ${esc(app.version)}${isNative() ? ' · Android' : ''}</small></span><span class="val">${plural(personal.stats().live, 'registro', 'registros')}</span></div>
         <button type="button" class="set-row" data-source>${icon('open')}<span class="grow">Código-fonte<small>Software livre, licença GPL-3.0</small></span>${icon('right', 'sm')}</button>
       </div></section>`;
 
@@ -204,6 +213,7 @@ export const settingsView = {
       g.classList.toggle('solo', solo);
     });
     bind(el, S);
+    if (isLauncher()) bindLauncherSettings(el, cat, () => settingsView.render(el));
     permRow(el);
   },
 };
@@ -531,6 +541,170 @@ function manageFiles() {
         close();
         if (await confirmDialog(`Parar de sincronizar com o ${name} neste aparelho? Os dados continuam aqui e na nuvem.`, { ok: 'Desconectar', danger: true, title: 'Desconectar' })) disconnectFiles();
       };
+    },
+  });
+}
+
+/* ---------- Seções exclusivas do Lida Launcher (sem importar launcher.js!) ---------- */
+function launcherSettingsHtml(gp, rp) {
+  const lockLabels = { none: 'Desativado', pin: 'PIN (até 8 dígitos)', pattern: 'Sequência 3x3', password: 'Senha longa' };
+  return `
+    <section class="set-group" data-cat="launcher"><h2>Launcher e visual</h2><div class="set-list">
+      <button type="button" class="set-row" data-ln-default>${icon('home')}<span class="grow">Definir como tela inicial<small data-ln-defnote>Verificando…</small></span>${icon('right', 'sm')}</button>
+      <label class="set-row">${icon('sparkles')}<span class="grow">Transparência e desfoque<small>Superfícies translúcidas sobre o papel de parede</small></span>${toggle('ln-glass', gp.enabled, 'Transparência e desfoque')}</label>
+      <div class="set-row col"><span class="grow">Fundo do Launcher<small>Use a imagem da Tela de Descanso embaçada, o papel de parede do Android ou a cor sólida do tema</small></span>
+        <div class="seg small" role="radiogroup">${[['rest', 'Descanso embaçado'], ['system', 'Sistema'], ['solid', 'Sólido']].map(([k, l]) => `<button type="button" role="radio" aria-checked="${gp.bgMode === k}" class="${gp.bgMode === k ? 'on' : ''}" data-ln-bg="${k}">${l}</button>`).join('')}</div></div>
+      <div class="set-row"${gp.bgMode === 'solid' ? ' hidden' : ''}><span class="grow">Intensidade do desfoque (${gp.blurPx}px)<input type="range" min="4" max="40" step="2" value="${gp.blurPx}" data-ln-blur aria-label="Intensidade do desfoque"></span></div>
+      <div class="set-row"${gp.bgMode === 'solid' ? ' hidden' : ''}><span class="grow">Escurecimento do fundo (${gp.dimPct}%)<input type="range" min="0" max="85" step="5" value="${gp.dimPct}" data-ln-dim aria-label="Escurecimento do fundo"></span></div>
+      <div class="set-row col"><span class="grow">Estilo do papel de parede<small>Também usado na Tela de Descanso</small></span>
+        <div class="wb-strict-btns" style="flex-wrap:wrap">${Object.entries(WALLPAPER_PRESETS).map(([k, v]) => `<button type="button" class="btn small ${gp.preset === k ? 'primary' : 'ghost'}" data-ln-preset="${k}">${esc(v.name)}</button>`).join('')}</div></div>
+      <button type="button" class="set-row" data-ln-wppick>${icon('palette')}<span class="grow">Escolher foto própria<small>Compartilhada entre o Launcher e a Tela de Descanso</small></span>${icon('right', 'sm')}</button>
+      <input type="file" accept="image/*" data-ln-wpfile hidden>
+      <button type="button" class="set-row" data-ln-wpclear>${icon('trash')}<span class="grow">Remover foto própria<small>Volta para o estilo selecionado acima</small></span></button>
+      <button type="button" class="set-row" data-ln-pages>${icon('sliders')}<span class="grow">Ordenar e ocultar páginas<small>Ou segure os pontinhos na base da tela inicial</small></span>${icon('right', 'sm')}</button>
+      <button type="button" class="set-row" data-ln-onboard>${icon('sparkles')}<span class="grow">Reabrir configuração inicial<small>Visual, permissões do aparelho e apps essenciais</small></span>${icon('right', 'sm')}</button>
+    </div></section>
+
+    <section class="set-group" data-cat="bemestar"><div data-wb-mount></div></section>
+
+    <section class="set-group" data-cat="descanso"><h2>Tela de descanso</h2><div class="set-list">
+      <label class="set-row">${icon('moon')}<span class="grow">Modo Cafeína<small>Mantém a tela acesa enquanto a Tela de Descanso está aberta (o botão Power continua bloqueando)</small></span>${toggle('rs-caf', rp.caffeine, 'Modo Cafeína')}</label>
+      <div class="set-row"><span class="grow">Escurecer para Always-On<small>Tempo até reduzir o brilho da tela</small></span><select data-rs-dim aria-label="Tempo para escurecer">${[[0, 'Nunca'], [10, '10 s'], [15, '15 s'], [30, '30 s'], [60, '1 min'], [120, '2 min']].map(([v, l]) => `<option value="${v}"${Number(rp.dimAfterSec) === v ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
+      <div class="set-row"><span class="grow">Pedir segurança após<small>Mostra o cadeado animado e exige o método abaixo</small></span><select data-rs-lock aria-label="Tempo para bloquear">${[[0, 'Nunca'], [15, '15 s'], [30, '30 s'], [60, '1 min'], [180, '3 min'], [300, '5 min']].map(([v, l]) => `<option value="${v}"${Number(rp.lockAfterSec) === v ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
+      <button type="button" class="set-row" data-rs-cfg>${icon('lock')}<span class="grow">Segurança da Tela de Descanso<small>${esc(hasRestLockConfigured(rp) ? lockLabels[rp.lockType] || rp.lockType : 'Desativada (independente da senha do cofre)')}</small></span>${icon('right', 'sm')}</button>
+      <button type="button" class="set-row" data-rs-open>${icon('moon')}<span class="grow">Abrir Tela de Descanso agora<small>Teste o visual, o escurecimento e o bloqueio</small></span>${icon('right', 'sm')}</button>
+    </div></section>
+
+    <section class="set-group" data-cat="voz"><h2>Voz e dicionário inteligente</h2><div class="set-list">
+      <button type="button" class="set-row" data-vz-dict>${icon('book')}<span class="grow">Abrir dicionário inteligente<small>Atalhos personalizados e associações aprendidas com o uso</small></span>${icon('right', 'sm')}</button>
+      <div class="set-row">${icon('mic')}<span class="grow">Reconhecimento nativo do celular<small>Na tela inicial, toque no microfone ao lado da barra para ditar tarefas usando o motor do próprio Android.</small></span></div>
+    </div></section>`;
+}
+
+function bindLauncherSettings(el, cat, rerender) {
+  if (cat === 'bemestar') {
+    const mount = el.querySelector('[data-wb-mount]');
+    if (mount) wellbeingView.render(mount);
+  }
+  const defNote = el.querySelector('[data-ln-defnote]');
+  if (defNote && isNative()) {
+    call('LidaLauncher', 'isDefaultLauncher').then((r) => {
+      defNote.textContent = r?.isDefault ? 'Já é o launcher padrão do aparelho' : 'Toque para escolher o Lida Launcher como tela inicial';
+    }).catch(() => { defNote.textContent = 'Configurações de tela inicial do Android'; });
+  } else if (defNote) {
+    defNote.textContent = 'Disponível no APK Android';
+  }
+  el.querySelector('[data-ln-default]')?.addEventListener('click', () => {
+    if (isNative()) call('LidaLauncher', 'openDefaultLauncherSettings').catch(() => {});
+    else toast('Disponível no APK Android.');
+  });
+  const applyBg = (patch) => {
+    const next = saveGlassPrefs(patch);
+    applyGlassPrefs(next);
+    app.actions.applyLauncherBackground?.();
+    return next;
+  };
+  el.querySelector('[data-ln-glass]')?.addEventListener('change', (e) => { applyBg({ enabled: e.target.checked }); rerender(); });
+  el.querySelectorAll('[data-ln-bg]').forEach((b) => b.addEventListener('click', () => { applyBg({ bgMode: b.dataset.lnBg }); rerender(); }));
+  el.querySelector('[data-ln-blur]')?.addEventListener('change', (e) => { applyBg({ blurPx: Number(e.target.value) }); rerender(); });
+  el.querySelector('[data-ln-dim]')?.addEventListener('change', (e) => { applyBg({ dimPct: Number(e.target.value) }); rerender(); });
+  el.querySelectorAll('[data-ln-preset]').forEach((b) => b.addEventListener('click', () => { applyBg({ preset: b.dataset.lnPreset }); rerender(); }));
+  const wpFile = el.querySelector('[data-ln-wpfile]');
+  el.querySelector('[data-ln-wppick]')?.addEventListener('click', () => wpFile?.click());
+  wpFile?.addEventListener('change', () => {
+    const f = wpFile.files?.[0];
+    wpFile.value = '';
+    if (!f) return;
+    const reader = new FileReader();
+    reader.onload = async () => {
+      if (typeof reader.result === 'string') {
+        await app.actions.saveCustomWallpaper?.(reader.result);
+        toast('Papel de parede atualizado.');
+      }
+    };
+    reader.readAsDataURL(f);
+  });
+  el.querySelector('[data-ln-wpclear]')?.addEventListener('click', async () => {
+    await app.actions.saveCustomWallpaper?.('');
+    toast('Foto própria removida.');
+  });
+  el.querySelector('[data-ln-pages]')?.addEventListener('click', () => app.actions.openPageOrganizer?.());
+  el.querySelector('[data-ln-onboard]')?.addEventListener('click', () => app.actions.openOnboarding?.());
+
+  el.querySelector('[data-rs-caf]')?.addEventListener('change', (e) => saveRestPrefs({ caffeine: e.target.checked }));
+  el.querySelector('[data-rs-dim]')?.addEventListener('change', (e) => saveRestPrefs({ dimAfterSec: Number(e.target.value) }));
+  el.querySelector('[data-rs-lock]')?.addEventListener('change', (e) => saveRestPrefs({ lockAfterSec: Number(e.target.value) }));
+  el.querySelector('[data-rs-cfg]')?.addEventListener('click', () => openRestLockSheet(rerender));
+  el.querySelector('[data-rs-open]')?.addEventListener('click', () => app.actions.openRestScreen?.());
+  el.querySelector('[data-vz-dict]')?.addEventListener('click', () => app.actions.openDictionary?.());
+}
+
+function openRestLockSheet(onSaved) {
+  const cur = loadRestPrefs();
+  let mode = cur.lockType || 'pin';
+  let seq = [];
+  sheet({
+    title: 'Segurança da Tela de Descanso',
+    body: `<p class="sheet-text">Esta senha é independente da senha do cofre do Lida.</p>
+      <div class="seg small" data-rmode style="margin-bottom:.9rem">
+        ${[['none', 'Nenhuma'], ['pin', 'PIN'], ['pattern', '3x3'], ['password', 'Senha']].map(([k, l]) => `<button type="button" data-m="${k}" class="${mode === k ? 'on' : ''}">${l}</button>`).join('')}
+      </div>
+      <div data-rbox></div>`,
+    onMount(sEl, close) {
+      const box = sEl.querySelector('[data-rbox]');
+      const draw = () => {
+        sEl.querySelectorAll('[data-rmode] button').forEach((b) => b.classList.toggle('on', b.dataset.m === mode));
+        if (mode === 'none') {
+          box.innerHTML = '<button type="button" class="btn primary wide" data-rsave>Desativar bloqueio</button>';
+          box.querySelector('[data-rsave]').onclick = async () => { await setRestLock('none', ''); close(); onSaved(); toast('Bloqueio da Tela de Descanso desativado.'); };
+        } else if (mode === 'pin') {
+          box.innerHTML = `<form class="form" data-rf>
+            <label class="field"><span>Novo PIN (4 a 8 números)</span><input name="v" type="password" inputmode="numeric" pattern="[0-9]{4,8}" minlength="4" maxlength="8" required></label>
+            <button class="btn primary wide">Salvar PIN</button></form>`;
+          box.querySelector('[data-rf]').onsubmit = async (e) => {
+            e.preventDefault();
+            const r = await setRestLock('pin', e.target.v.value.trim());
+            if (r?.error) return toast(r.error);
+            close(); onSaved(); toast('PIN salvo.');
+          };
+        } else if (mode === 'password') {
+          box.innerHTML = `<form class="form" data-rf>
+            <label class="field"><span>Nova senha longa (ao menos 4 caracteres)</span><input name="v" type="password" minlength="4" required></label>
+            <button class="btn primary wide">Salvar senha</button></form>`;
+          box.querySelector('[data-rf]').onsubmit = async (e) => {
+            e.preventDefault();
+            const r = await setRestLock('password', e.target.v.value);
+            if (r?.error) return toast(r.error);
+            close(); onSaved(); toast('Senha salva.');
+          };
+        } else if (mode === 'pattern') {
+          seq = [];
+          box.innerHTML = `<p class="hint" style="margin-bottom:.6rem">Toque em pelo menos 3 quadrados na ordem desejada.</p>
+            <div class="ru-grid3" style="margin:0 auto .8rem;justify-content:center">${Array.from({ length: 9 }, (_, i) => `<button type="button" class="ru-sq" data-sq="${i}" style="border-color:var(--line);color:var(--text);background:var(--surface-2)"></button>`).join('')}</div>
+            <div class="sheet-actions"><button type="button" class="btn ghost" data-rclear>Limpar</button><button type="button" class="btn primary" data-rsave>Salvar sequência</button></div>`;
+          const paintSq = () => {
+            box.querySelectorAll('[data-sq]').forEach((btn) => {
+              const idx = seq.indexOf(Number(btn.dataset.sq));
+              btn.classList.toggle('on', idx >= 0);
+              btn.textContent = idx >= 0 ? String(idx + 1) : '';
+            });
+          };
+          box.querySelectorAll('[data-sq]').forEach((btn) => {
+            btn.onclick = () => {
+              const id = Number(btn.dataset.sq);
+              if (!seq.includes(id)) { seq.push(id); paintSq(); }
+            };
+          });
+          box.querySelector('[data-rclear]').onclick = () => { seq = []; paintSq(); };
+          box.querySelector('[data-rsave]').onclick = async () => {
+            const r = await setRestLock('pattern', seq.join('-'));
+            if (r?.error) return toast(r.error);
+            close(); onSaved(); toast('Sequência 3x3 salva.');
+          };
+        }
+      };
+      sEl.querySelectorAll('[data-rmode] button').forEach((b) => { b.onclick = () => { mode = b.dataset.m; draw(); }; });
+      draw();
     },
   });
 }

@@ -48,7 +48,12 @@ async function desk(path, body = {}) {
 const ANDROID = {
   info: () => plugin('LidaApp').info(),
   fetchText: (url) => plugin('LidaApp').fetchText({ url }),
-  pick: (latest, info) => (info.flavor === 'libre' ? (latest.apkLibre ? { ...latest, apk: latest.apkLibre, sha256: latest.sha256Libre || '', size: latest.sizeLibre || 0 } : null) : latest),
+  pick: (latest, info) =>
+    info.flavor === 'libre'
+      ? (latest.apkLibre ? { ...latest, apk: latest.apkLibre, sha256: latest.sha256Libre || '', size: latest.sizeLibre || 0 } : null)
+      : info.flavor === 'launcher'
+        ? (latest.apkLauncher ? { ...latest, apk: latest.apkLauncher, sha256: latest.sha256Launcher || '', size: latest.sizeLauncher || 0 } : null)
+        : latest,
 };
 const LINUX = {
   async info() {

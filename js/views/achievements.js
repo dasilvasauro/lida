@@ -11,6 +11,7 @@ import { haptic } from '../ui/haptics.js';
 import { ACHIEVEMENTS, CATS, TIER_NAME, TIER_GOLD, achList, achName, achDesc, achById, achStats, checkAchievements, claimAchievement, toClaim, unseen, markShown } from '../core/achievements.js';
 import { achGlyph } from '../ui/achicons.js';
 import { tr, fill, num } from '../core/i18n.js';
+import { isLauncher } from '../flavor.js';
 
 const L = (pt, en, es) => ({ pt, en, es });
 const T = {
@@ -131,6 +132,22 @@ async function claim(ids, btn) {
 const queue = [];
 let showing = false;
 export function revealAchievements(list) {
+  if (isLauncher()) {
+    // No Launcher, conquistas aparecem discretamente em uma pílula no topo (sem modal bloqueante)
+    const first = list[0];
+    if (!first) return;
+    window.dispatchEvent(new CustomEvent('lida:achievement', {
+      detail: {
+        kind: 'ach',
+        title: list.length === 1 ? achName(first) : `${list.length} conquistas`,
+        sub: list.length === 1 ? `+${num(first.gold)} de ouro` : 'Toque para resgatar',
+        action: list.length === 1 ? `Resgatar +${num(first.gold)}` : 'Ver',
+        achId: list.length === 1 ? first.id : '',
+      },
+    }));
+    play('coin');
+    return;
+  }
   queue.push(...list);
   if (!showing) next();
 }
