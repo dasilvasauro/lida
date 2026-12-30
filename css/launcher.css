@@ -700,7 +700,31 @@ html.ln-glass .ln-overlay { background: color-mix(in srgb, var(--bg) 92%, transp
   overflow: hidden;
 }
 .ln-rest-wrap.open { opacity: 1; }
+.ln-rest-wrap:not(.open):not(.instant) .ln-rest-stage { transform: scale(.93); }
 .ln-rest-wrap.instant { opacity: 1 !important; transition: none !important; }
+
+/* Botão Power: elementos ficam em posição inicial atrás da cortina preta e entram com zoom suave
+   no mesmo instante em que a cortina some (apenas transform + opacity, 60 FPS no Galaxy S10e) */
+.ln-rest-wrap.pre-reveal .ln-rest-stage { opacity: 0; transform: scale(.86); }
+.ln-rest-wrap.pre-reveal .ln-slide-wrap { opacity: 0; transform: translate3d(0, 28px, 0); }
+.ln-rest-wrap.pre-reveal .ln-rest-bg { transform: scale(1.1); }
+.ln-rest-wrap.power-reveal .ln-rest-bg { animation: lnRestBgReveal .62s cubic-bezier(.22, 1, .36, 1) both; }
+.ln-rest-wrap.power-reveal .ln-rest-stage { animation: lnRestStageReveal .48s cubic-bezier(.22, 1, .36, 1) both; }
+.ln-rest-wrap.power-reveal .ln-slide-wrap { animation: lnRestSlideReveal .5s .09s cubic-bezier(.22, 1, .36, 1) both; }
+.ln-rest-wrap.power-reveal .ln-lock-anim { animation: lnLockPopReveal .46s .16s cubic-bezier(.34, 1.56, .64, 1) both; }
+@keyframes lnRestBgReveal { from { transform: scale(1.1); } to { transform: scale(1); } }
+@keyframes lnRestStageReveal { from { opacity: 0; transform: scale(.86); } to { opacity: 1; transform: scale(1); } }
+@keyframes lnRestSlideReveal { from { opacity: 0; transform: translate3d(0, 28px, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
+@keyframes lnLockPopReveal { from { opacity: 0; transform: scale(.5) translateY(-10px); } to { opacity: 1; transform: scale(1) translateY(0); } }
+@media (prefers-reduced-motion: reduce) {
+  .ln-rest-wrap.pre-reveal .ln-rest-stage,
+  .ln-rest-wrap.pre-reveal .ln-slide-wrap,
+  .ln-rest-wrap.pre-reveal .ln-rest-bg { opacity: 1; transform: none; }
+  .ln-rest-wrap.power-reveal .ln-rest-bg,
+  .ln-rest-wrap.power-reveal .ln-rest-stage,
+  .ln-rest-wrap.power-reveal .ln-slide-wrap,
+  .ln-rest-wrap.power-reveal .ln-lock-anim { animation: none; }
+}
 .ln-rest-wrap.closing {
   opacity: 0;
   transform: scale(1.045);

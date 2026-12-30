@@ -3,7 +3,24 @@ import { call, isNative } from '../native.js';
 
 const RULES_KEY = 'lida.wellbeing.rules';
 const HARD_KEY = 'lida.wellbeing.hardening';
+const BANK_KEY = 'lida.wellbeing.bankapps';
 export const MAX_DIM_ALPHA = 0.92;
+
+export function loadProtectedBankApps() {
+  try {
+    const arr = JSON.parse(localStorage.getItem(BANK_KEY) || '[]');
+    return Array.isArray(arr) ? arr.filter((p) => typeof p === 'string' && p.trim()) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveProtectedBankApps(pkgs) {
+  const clean = [...new Set((Array.isArray(pkgs) ? pkgs : []).filter((p) => typeof p === 'string' && p.trim()))];
+  try { localStorage.setItem(BANK_KEY, JSON.stringify(clean)); } catch { /* ignora */ }
+  if (isNative()) call('LidaWellbeing', 'syncBankShield', { bankApps: clean }).catch(() => {});
+  return clean;
+}
 
 export function defaultRule(packageName, label = '') {
   return {
@@ -133,8 +150,14 @@ export function formatDuration(sec) {
   return rm ? `${h}h ${rm}m` : `${h}h`;
 }
 
-export const syncWellbeingNative = (rules = loadWellbeingRules(), hardening = loadHardening()) =>
-  isNative() ? call('LidaWellbeing', 'syncRules', { rules, hardening }) : Promise.resolve(null);
+export const syncWellbeingNative = (rules = loadWellbeingRules(), hardening = loadHardening(), bankApps = loadProtectedBankApps()) =>
+  isNative() ? call('LidaWellbeing', 'syncRules', { rules, hardening, bankApps }) : Promise.resolve(null);
+
+export const disableAccessibilityForBanking = () =>
+  isNative() ? call('LidaWellbeing', 'disableAccessibilityForBanking') : Promise.resolve({ ok: false, reason: 'web' });
+
+export const removeDeviceAdmin = () =>
+  isNative() ? call('LidaWellbeing', 'removeDeviceAdmin') : Promise.resolve({ ok: false, reason: 'web' });
 
 export const syncTimeControlNative = ({ prefs = loadTimeControlPrefs(), timers = undefined, scheduledTasks = undefined } = {}) =>
   isNative() ? call('LidaWellbeing', 'syncTimeControl', { prefs, ...(timers !== undefined ? { timers } : {}), ...(scheduledTasks !== undefined ? { scheduledTasks } : {}) }) : Promise.resolve(null);

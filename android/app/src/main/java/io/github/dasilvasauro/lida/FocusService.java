@@ -47,9 +47,20 @@ public class FocusService extends Service {
 
     static boolean running = false;
     static boolean appInForeground = true;
+    private static volatile boolean bankShieldActive = false;
+    private static FocusService activeInstance = null;
     private Bundle current;
     private View overlay;
     private Chronometer overlayClock;
+
+    public static void setBankShieldActive(Context ctx, boolean active) {
+        if (bankShieldActive == active) return;
+        bankShieldActive = active;
+        FocusService svc = activeInstance;
+        if (svc != null) {
+            svc.ticker.post(svc::refreshOverlay);
+        }
+    }
 
     @Override
     public IBinder onBind(Intent intent) {
@@ -58,6 +69,7 @@ public class FocusService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        activeInstance = this;
         String action = intent == null ? null : intent.getAction();
         if (ACTION_HIDE.equals(action)) {
             ticker.removeCallbacks(tick);
@@ -92,6 +104,7 @@ public class FocusService extends Service {
 
     @Override
     public void onDestroy() {
+        if (activeInstance == this) activeInstance = null;
         ticker.removeCallbacks(tick);
         removeOverlay();
         running = false;
@@ -272,7 +285,7 @@ public class FocusService extends Service {
     }
 
     private void refreshOverlay() {
-        if (appInForeground || !overlayWanted(this) || !canOverlay(this) || !hasClock()) {
+        if (bankShieldActive || appInForeground || !overlayWanted(this) || !canOverlay(this) || !hasClock()) {
             removeOverlay();
             return;
         }

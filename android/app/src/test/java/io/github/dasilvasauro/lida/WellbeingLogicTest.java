@@ -138,4 +138,29 @@ public class WellbeingLogicTest {
         // Valores seguros
         assertEquals(6, WellbeingLogic.computeCompactStatusBarTopY(0, 60, 84, 6));
     }
+
+    @Test
+    public void testBankingAndPixAppsProtectedWhileBrowsersNeverExempt() {
+        Set<String> custom = new HashSet<>();
+        custom.add("com.meu.banco.cooperativo");
+        // Mesmo que alguém tente adicionar Chrome manualmente, navegador nunca é isento
+        custom.add("com.android.chrome");
+
+        assertTrue(WellbeingLogic.isProtectedFinancialPackage("com.btg.pactual.banking", custom));
+        assertTrue(WellbeingLogic.isProtectedFinancialPackage("br.com.btgpactual.banking", custom));
+        assertTrue(WellbeingLogic.isProtectedFinancialPackage("com.bradesco", custom));
+        assertTrue(WellbeingLogic.isProtectedFinancialPackage("com.nu.production", custom));
+        assertTrue(WellbeingLogic.isProtectedFinancialPackage("com.itau", custom));
+        assertTrue(WellbeingLogic.isProtectedFinancialPackage("br.com.bb.android", custom));
+        assertTrue(WellbeingLogic.isProtectedFinancialPackage("com.mercadopago.wallet", custom));
+        assertTrue(WellbeingLogic.isProtectedFinancialPackage("com.picpay", custom));
+        assertTrue(WellbeingLogic.isProtectedFinancialPackage("br.gov.meugovbr", custom));
+        assertTrue(WellbeingLogic.isProtectedFinancialPackage("com.meu.banco.cooperativo", custom));
+
+        assertFalse(WellbeingLogic.isProtectedFinancialPackage("com.android.chrome", custom));
+        assertFalse(WellbeingLogic.isProtectedFinancialPackage("com.sec.android.app.sbrowser", custom));
+        assertFalse(WellbeingLogic.isProtectedFinancialPackage("com.brave.browser", custom));
+        assertFalse(WellbeingLogic.isProtectedFinancialPackage("org.mozilla.firefox", custom));
+        assertFalse(WellbeingLogic.isProtectedFinancialPackage("com.instagram.android", custom));
+    }
 }

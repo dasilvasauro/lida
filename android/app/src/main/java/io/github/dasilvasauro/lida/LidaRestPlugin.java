@@ -21,6 +21,7 @@ import android.view.ViewGroup;
 import android.view.ViewParent;
 import android.view.Window;
 import android.view.WindowManager;
+import android.view.animation.DecelerateInterpolator;
 import android.webkit.WebView;
 import androidx.annotation.NonNull;
 import androidx.biometric.BiometricManager;
@@ -64,6 +65,7 @@ public class LidaRestPlugin extends Plugin {
     private static volatile long lastScreenOffHandledMs = 0L;
     private static View powerCurtain = null;
     private static Runnable pendingWakeRunnable = null;
+    private static volatile boolean revealStarted = false;
 
     public static boolean isNativeRestOpen() {
         return nativeRestOpen;
@@ -188,6 +190,7 @@ public class LidaRestPlugin extends Plugin {
                 content.addView(powerCurtain, new ViewGroup.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             }
+            revealStarted = false;
             powerCurtain.animate().cancel();
             powerCurtain.setAlpha(1f);
             powerCurtain.setVisibility(View.VISIBLE);
@@ -204,28 +207,53 @@ public class LidaRestPlugin extends Plugin {
         } catch (Exception ignored) {}
     }
 
+    private static void dispatchRestReveal(Activity act) {
+        MainActivity m = act instanceof MainActivity ? (MainActivity) act : MainActivity.getLiveInstance();
+        if (m == null || m.getBridge() == null || m.getBridge().getWebView() == null) return;
+        final WebView wv = m.getBridge().getWebView();
+        wv.post(() -> wv.evaluateJavascript("window.dispatchEvent(new CustomEvent('lida:rest-reveal'));", null));
+    }
+
+    /**
+     * Acende a tela e revela a Tela de Descanso: a cortina preta some suavemente enquanto o JS
+     * executa o zoom de entrada dos elementos (lida:rest-reveal), sincronizados no mesmo instante.
+     */
     @SuppressWarnings("deprecation")
     private static void revealFromPowerCurtain(Context appCtx, Activity act) {
+        if (revealStarted) return;
+        revealStarted = true;
+        boolean wasOff = false;
         try {
             PowerManager pm = (PowerManager) appCtx.getSystemService(Context.POWER_SERVICE);
             if (pm != null && !pm.isInteractive()) {
+                wasOff = true;
                 PowerManager.WakeLock wl = pm.newWakeLock(
                         PowerManager.SCREEN_BRIGHT_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP,
                         "lida:power_rest");
                 wl.acquire(1200L);
             }
         } catch (Exception ignored) {}
-        if (powerCurtain != null && powerCurtain.getVisibility() == View.VISIBLE) {
-            try {
-                final View curtain = powerCurtain;
-                curtain.animate().alpha(0f).setDuration(110L).withEndAction(() -> {
-                    curtain.setVisibility(View.GONE);
-                    curtain.setAlpha(0f);
-                }).start();
-            } catch (Exception ignored) {
-                hidePowerCurtain(act);
+        // Pequena espera para o painel OLED terminar de acender antes de começar a animação
+        mainHandler.postDelayed(() -> {
+            dispatchRestReveal(act);
+            if (powerCurtain != null && powerCurtain.getVisibility() == View.VISIBLE) {
+                try {
+                    final View curtain = powerCurtain;
+                    curtain.animate().cancel();
+                    curtain.animate()
+                            .alpha(0f)
+                            .setDuration(280L)
+                            .setInterpolator(new DecelerateInterpolator(1.6f))
+                            .withEndAction(() -> {
+                                curtain.setVisibility(View.GONE);
+                                curtain.setAlpha(0f);
+                            })
+                            .start();
+                } catch (Exception ignored) {
+                    hidePowerCurtain(act);
+                }
             }
-        }
+        }, wasOff ? 90L : 16L);
     }
 
     @PluginMethod
@@ -453,6 +481,7 @@ public class LidaRestPlugin extends Plugin {
         boolean wasAlreadyInRest = nativeRestOpen;
         nativeRestOpen = true;
         WellbeingAccessibilityService.onLauncherVisibilityChanged(true);
+        if (!wasAlreadyInRest) revealStarted = false;
 
         if (wasAlreadyInRest) {
             if (pendingWakeRunnable != null) {

@@ -131,7 +131,88 @@ public final class WellbeingLogic {
             "com.android.packageinstaller"
     ));
 
+    private static final Set<String> BROWSER_EXACT_PACKAGES = new HashSet<>(Arrays.asList(
+            "com.android.chrome",
+            "com.chrome.beta",
+            "com.chrome.dev",
+            "com.chrome.canary",
+            "com.sec.android.app.sbrowser",
+            "com.sec.android.app.sbrowser.beta",
+            "com.microsoft.emmx",
+            "com.duckduckgo.mobile.android",
+            "com.kiwibrowser.browser",
+            "com.vivaldi.browser",
+            "com.opera.browser",
+            "com.opera.mini.native",
+            "com.opera.gx",
+            "com.brave.browser",
+            "com.brave.browser_beta",
+            "com.brave.browser_nightly",
+            "org.mozilla.firefox",
+            "org.mozilla.firefox_beta",
+            "org.mozilla.fenix",
+            "org.mozilla.focus",
+            "mark.via.gp",
+            "mark.via",
+            "com.android.browser",
+            "org.chromium.webview_shell"
+    ));
+
+    private static final String[] FINANCIAL_EXACT_OR_SUBSTRINGS = new String[] {
+            "com.btg.", "btgpactual",
+            "com.bradesco", "br.com.bradesco", "br.com.next", "br.com.digio", "agorainvestimentos",
+            "com.itau", "br.com.itau", "itaucard",
+            "com.nu.production",
+            "br.com.bb.",
+            "com.santander.", "br.com.santander.", "toroinvestimentos",
+            "br.com.gabba.caixa", "br.gov.caixa.",
+            "br.com.intermedium",
+            "com.c6bank.",
+            "br.com.xp.", "com.xpinc.", "br.com.rico.", "br.com.clear.",
+            "sicredi", "sicoob", "unicred", "banrisul", "safra",
+            "bancopan", "bancobmg", "sofisa", "daycoval",
+            "br.com.original.", "votorantim", "br.com.neon", "willbank", "agibank",
+            "com.picpay", "com.mercadopago.wallet", "br.com.uol.ps.myaccount",
+            "com.recargapay", "com.ame", "br.com.ame",
+            "com.nomadglobal", "com.transferwise", "com.paypal.",
+            "infinitepay", "stone.ton", "com.stone.", "com.cora.",
+            "com.google.android.apps.walletnfcrel", "com.samsung.android.spay",
+            "br.gov.meugovbr", "br.gov.serpro.",
+            "com.google.android.apps.authenticator2", "com.azure.authenticator",
+            "com.authy.authy", "com.duosecurity.duomobile",
+            "com.bitwarden.mobile", "com.agilebits.onepassword"
+    };
+
     private WellbeingLogic() {}
+
+    public static boolean isBrowserPackage(String packageName) {
+        if (packageName == null || packageName.isEmpty()) return false;
+        String lower = packageName.toLowerCase(Locale.ROOT);
+        if (BROWSER_EXACT_PACKAGES.contains(lower)) return true;
+        return lower.startsWith("com.chrome.")
+                || lower.startsWith("com.sec.android.app.sbrowser")
+                || lower.startsWith("org.mozilla.")
+                || lower.startsWith("com.opera.")
+                || lower.startsWith("com.brave.")
+                || lower.startsWith("com.duckduckgo.")
+                || lower.startsWith("com.vivaldi.")
+                || lower.startsWith("com.kiwibrowser.")
+                || lower.startsWith("mark.via");
+    }
+
+    /**
+     * Identifica bancos, Pix, corretoras, carteiras digitais, Gov.br e apps de 2FA.
+     * Navegadores nunca são considerados apps bancários (mantém proteção anti-pornografia intacta).
+     */
+    public static boolean isProtectedFinancialPackage(String packageName, Set<String> userProtectedPackages) {
+        if (packageName == null || packageName.isEmpty() || isBrowserPackage(packageName)) return false;
+        if (userProtectedPackages != null && userProtectedPackages.contains(packageName)) return true;
+        String lower = packageName.toLowerCase(Locale.ROOT);
+        for (String token : FINANCIAL_EXACT_OR_SUBSTRINGS) {
+            if (lower.contains(token)) return true;
+        }
+        return false;
+    }
 
     public static boolean isTransientSystemPackage(String packageName, Set<String> activeImePackages) {
         if (packageName == null || packageName.isEmpty()) return true;

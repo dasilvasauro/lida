@@ -150,6 +150,7 @@ public final class TimeControlIslandController {
     private boolean showEntrySummary = true;
     private boolean showTaskAlerts = true;
     private boolean useAsNotifChannel = true;
+    private final boolean allowAccessibilityFallback;
 
     private boolean attached = false;
     private boolean stageWindowActive = false;
@@ -165,8 +166,13 @@ public final class TimeControlIslandController {
     private ValueAnimator widthAnim = null;
 
     public TimeControlIslandController(Context ctx, WindowManager wm) {
+        this(ctx, wm, true);
+    }
+
+    public TimeControlIslandController(Context ctx, WindowManager wm, boolean allowAccessibilityFallback) {
         this.ctx = ctx;
         this.wm = wm;
+        this.allowAccessibilityFallback = allowAccessibilityFallback;
         reloadPrefs();
     }
 
@@ -760,11 +766,8 @@ public final class TimeControlIslandController {
         morphAnim.addListener(new AnimatorListenerAdapter() {
             @Override
             public void onAnimationEnd(Animator animation) {
-                if (mode == MODE_HIDDEN && stageRoot != null) {
-                    stageRoot.setVisibility(View.GONE);
-                    islandShell.setScaleX(1f);
-                    islandShell.setScaleY(1f);
-                    parkHiddenWindow();
+                if (mode == MODE_HIDDEN) {
+                    detach();
                 }
             }
         });
@@ -977,9 +980,22 @@ public final class TimeControlIslandController {
 
         stageRoot.addView(islandShell, new FrameLayout.LayoutParams(dp(48), dp(22), Gravity.TOP | Gravity.START));
 
+        // Prefere TYPE_APPLICATION_OVERLAY sempre que permitido: no Android 12+,
+        // apps bancários que usam setHideOverlayWindows(true) ocultam essa janela nativamente.
+        int overlayType;
+        if (FocusService.canOverlay(ctx)) {
+            overlayType = Build.VERSION.SDK_INT >= 26
+                    ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                    : WindowManager.LayoutParams.TYPE_PHONE;
+        } else if (allowAccessibilityFallback) {
+            overlayType = WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY;
+        } else {
+            return;
+        }
+
         lp = new WindowManager.LayoutParams(
                 1, 1,
-                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                overlayType,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
@@ -1058,22 +1074,10 @@ public final class TimeControlIslandController {
         if (widthAnim != null) { widthAnim.cancel(); widthAnim = null; }
     }
 
-    /** Esconde instantaneamente sem animação (usado sempre que o Lida Launcher ou a Tela de Descanso estão ativos). */
+    /** Remove totalmente a janela do WindowManager (nenhuma janela 1x1 fantasma em bancos, Lida ou Descanso). */
     public void hideImmediately() {
         cancelAnimations();
-        mode = MODE_HIDDEN;
-        heroItem = null;
-        heroCollapseAtMs = 0L;
-        latestItems = new ArrayList<>();
-        if (stageRoot != null) {
-            stageRoot.setVisibility(View.GONE);
-            if (islandShell != null) {
-                islandShell.setAlpha(0f);
-                islandShell.setScaleX(1f);
-                islandShell.setScaleY(1f);
-            }
-            parkHiddenWindow();
-        }
+        detach();
     }
 
     public void detach() {

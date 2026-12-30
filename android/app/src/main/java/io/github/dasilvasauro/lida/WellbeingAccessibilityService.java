@@ -59,6 +59,7 @@ public class WellbeingAccessibilityService extends AccessibilityService {
     private static final Map<String, JSONArray> schedulesMap = new HashMap<>();
     private static final Map<String, Long> sessionStartMap = new HashMap<>();
     private static final Map<String, Long> lastSeenMap = new HashMap<>();
+    private static final Set<String> customBankPkgs = new HashSet<>();
     private static boolean blockSettingsGuard = true;
     private static long strictModeUntil = 0L;
 
@@ -176,6 +177,7 @@ public class WellbeingAccessibilityService extends AccessibilityService {
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         island = new TimeControlIslandController(this, wm);
         reloadRules(this);
+        BankSafeWellbeingMonitor.onAccessibilityStateChanged(true);
 
         if (screenReceiver == null) {
             screenReceiver = new BroadcastReceiver() {
@@ -261,15 +263,25 @@ public class WellbeingAccessibilityService extends AccessibilityService {
                 if (newSession) sessionStartMap.put(pkg, now);
 
                 WellbeingLogic.Rule r = rulesMap.get(pkg);
-                if (r != null && r.enabled && newSession && island != null && getCooldownUntil(this, pkg) <= now) {
+                boolean isBank = WellbeingLogic.isProtectedFinancialPackage(pkg, customBankPkgs);
+                FocusService.setBankShieldActive(this, isBank);
+                if (!isBank && r != null && r.enabled && newSession && island != null && getCooldownUntil(this, pkg) <= now) {
                     WellbeingLogic.DimResult initRes = WellbeingLogic.computeDimState(
                             0L, queryDailyUsedSec(pkg), r, 0L, now, checkSchedule(schedulesMap.get(pkg)));
                     if (!WellbeingLogic.DimResult.BLOCKED.equals(initRes.state)) {
                         island.showAppEntryToast(resolveAppLabel(pkg), r, initRes);
                     }
                 }
+            } else {
+                FocusService.setBankShieldActive(this, false);
             }
             evaluateForeground();
+        }
+
+        // Nunca executa getRootInActiveWindow() dentro de bancos, carteiras, Pix, Gov.br ou autenticadores!
+        if (WellbeingLogic.isProtectedFinancialPackage(currentPkg, customBankPkgs)
+                || WellbeingLogic.isProtectedFinancialPackage(pkg, customBankPkgs)) {
+            return;
         }
 
         // Filtro hardened e inalterável de conteúdo adulto (isenta WhatsApp, YouTube, Lida e sistema)
@@ -341,61 +353,114 @@ public class WellbeingAccessibilityService extends AccessibilityService {
         removeDimOverlay();
         removeBlockOverlay();
         if (island != null) island.detach();
+        BankSafeWellbeingMonitor.onAccessibilityStateChanged(false);
         super.onDestroy();
     }
 
+    public static boolean isRunning() {
+        return instance != null;
+    }
+
+    public static boolean disableSelfService() {
+        if (Build.VERSION.SDK_INT >= 24 && instance != null) {
+            try {
+                instance.disableSelf();
+                return true;
+            } catch (Exception ignored) {}
+        }
+        return false;
+    }
+
+    public static boolean canDisableProtectionNow(Context ctx) {
+        return !isStrictActive(ctx) && !hasAnyActiveCooldown(ctx, System.currentTimeMillis());
+    }
+
+    public static WellbeingLogic.Rule getRuleFor(String pkg) {
+        return pkg != null ? rulesMap.get(pkg) : null;
+    }
+
+    public static JSONArray getSchedulesFor(String pkg) {
+        return pkg != null ? schedulesMap.get(pkg) : null;
+    }
+
+    public static Set<String> getCustomBankPackages() {
+        return customBankPkgs;
+    }
+
     public static boolean startPreview(int durationSec) {
-        if (instance == null) return false;
-        previewStartMs = System.currentTimeMillis();
-        previewDurationMs = Math.max(4, durationSec) * 1000L;
-        instance.handler.post(instance::evaluateForeground);
-        return true;
+        if (instance != null) {
+            previewStartMs = System.currentTimeMillis();
+            previewDurationMs = Math.max(4, durationSec) * 1000L;
+            instance.handler.post(instance::evaluateForeground);
+            return true;
+        }
+        return BankSafeWellbeingMonitor.startPreview(durationSec);
     }
 
     public static void refreshIslandConfig() {
         if (instance != null && instance.island != null) {
             instance.island.reloadPrefs();
             instance.handler.post(instance::evaluateForeground);
+        } else {
+            BankSafeWellbeingMonitor.refreshIslandConfig();
         }
     }
 
     public static void onLauncherVisibilityChanged(boolean inLauncher) {
-        if (instance == null) return;
-        if (inLauncher) {
-            instance.currentPkg = instance.getPackageName();
-            instance.handler.post(() -> {
-                instance.removeDimOverlay();
-                instance.removeBlockOverlay();
-                if (instance.island != null) instance.island.hideImmediately();
-            });
+        if (instance != null) {
+            if (inLauncher) {
+                instance.currentPkg = instance.getPackageName();
+                FocusService.setBankShieldActive(instance, false);
+                instance.handler.post(() -> {
+                    instance.removeDimOverlay();
+                    instance.removeBlockOverlay();
+                    if (instance.island != null) instance.island.hideImmediately();
+                });
+            }
+        } else {
+            BankSafeWellbeingMonitor.onLauncherVisibilityChanged(inLauncher);
         }
     }
 
     public static void pushIslandNotification(String key, String kind, String title, String body, String actionType, String taskId) {
-        // Nunca exibe a Dynamic Island por cima do Lida Launcher ou da Tela de Descanso
+        // Nunca exibe a Dynamic Island por cima do Lida Launcher, Tela de Descanso ou apps bancários
         if (MainActivity.isLauncherResumed() || LidaRestPlugin.isNativeRestOpen()) return;
-        if (instance != null && instance.island != null) {
-            instance.island.pushNotification(key, kind, title, body, actionType, taskId);
+        if (instance != null) {
+            if (WellbeingLogic.isProtectedFinancialPackage(instance.currentPkg, customBankPkgs)) return;
+            if (instance.island != null) instance.island.pushNotification(key, kind, title, body, actionType, taskId);
+        } else {
+            BankSafeWellbeingMonitor.pushIslandNotification(key, kind, title, body, actionType, taskId);
         }
     }
 
     public static boolean isIslandChannelActive() {
-        return instance != null && instance.island != null && instance.island.isUseAsNotifChannel();
+        if (instance != null && instance.island != null) return instance.island.isUseAsNotifChannel();
+        return BankSafeWellbeingMonitor.isIslandChannelActive();
     }
 
     private void evaluateForeground() {
         long now = System.currentTimeMillis();
 
-        // A Dynamic Island nunca deve aparecer no Lida Launcher ou na Tela de Descanso
+        // A Dynamic Island e overlays nunca devem aparecer no Lida, Tela de Descanso ou apps bancários / Pix
         if (MainActivity.isLauncherResumed()
                 || LidaRestPlugin.isNativeRestOpen()
                 || currentPkg.isEmpty()
                 || currentPkg.equals(getPackageName())) {
+            FocusService.setBankShieldActive(this, false);
             removeDimOverlay();
             removeBlockOverlay();
             if (island != null) island.hideImmediately();
             return;
         }
+
+        if (WellbeingLogic.isProtectedFinancialPackage(currentPkg, customBankPkgs)) {
+            FocusService.setBankShieldActive(this, true);
+            removeDimOverlay();
+            removeBlockOverlay();
+            if (island != null) island.detach();
+            return;
+        }
+        FocusService.setBankShieldActive(this, false);
 
         // Verifica tarefas agendadas que chegaram na hora para a Ilha de Controle de Tempo
         if (island != null) {
@@ -610,6 +675,10 @@ public class WellbeingAccessibilityService extends AccessibilityService {
     }
 
     private boolean checkSchedule(JSONArray schedules) {
+        return checkScheduleStatic(schedules);
+    }
+
+    static boolean checkScheduleStatic(JSONArray schedules) {
         if (schedules == null || schedules.length() == 0) return false;
         Calendar cal = Calendar.getInstance();
         int curMin = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE);
@@ -708,8 +777,12 @@ public class WellbeingAccessibilityService extends AccessibilityService {
     }
 
     private long queryDailyUsedSec(String pkg) {
-        if (!LidaWellbeingPlugin.hasUsageAccess(this)) return 0L;
-        UsageStatsManager usm = (UsageStatsManager) getSystemService(Context.USAGE_STATS_SERVICE);
+        return queryDailyUsedSecStatic(this, pkg);
+    }
+
+    static long queryDailyUsedSecStatic(Context ctx, String pkg) {
+        if (!LidaWellbeingPlugin.hasUsageAccess(ctx)) return 0L;
+        UsageStatsManager usm = (UsageStatsManager) ctx.getSystemService(Context.USAGE_STATS_SERVICE);
         if (usm == null) return 0L;
         Calendar c = Calendar.getInstance();
         long end = c.getTimeInMillis();
@@ -731,6 +804,14 @@ public class WellbeingAccessibilityService extends AccessibilityService {
         SharedPreferences sp = ctx.getSharedPreferences(LidaWellbeingPlugin.PREFS, Context.MODE_PRIVATE);
         rulesMap.clear();
         schedulesMap.clear();
+        customBankPkgs.clear();
+        try {
+            JSONArray ba = new JSONArray(sp.getString(LidaWellbeingPlugin.KEY_BANK_APPS, "[]"));
+            for (int i = 0; i < ba.length(); i++) {
+                String p = ba.optString(i, "").trim();
+                if (!p.isEmpty() && !WellbeingLogic.isBrowserPackage(p)) customBankPkgs.add(p);
+            }
+        } catch (Exception ignored) {}
         try {
             JSONArray arr = new JSONArray(sp.getString(LidaWellbeingPlugin.KEY_RULES, "[]"));
             for (int i = 0; i < arr.length(); i++) {

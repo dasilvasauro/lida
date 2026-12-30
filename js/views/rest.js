@@ -28,6 +28,18 @@ let dimmed = false;
 let customWpUrl = '';
 let blurredWpUrl = '';
 
+let revealFallbackT = 0;
+
+// Zoom de entrada dos elementos da Tela de Descanso (sincronizado com a cortina preta nativa)
+function playRestReveal(el = activeEl) {
+  if (!el || !el.classList.contains('pre-reveal')) return;
+  clearTimeout(revealFallbackT);
+  el.classList.remove('pre-reveal');
+  el.classList.add('power-reveal');
+  setTimeout(() => el.classList.remove('power-reveal'), 720);
+}
+if (typeof window !== 'undefined') window.addEventListener?.('lida:rest-reveal', () => playRestReveal());
+
 export function setRestWallpaperUrl(url, blurred = '') {
   customWpUrl = url || '';
   blurredWpUrl = blurred || '';
@@ -57,6 +69,7 @@ export function closeRestScreen() {
   clearTimeout(lockTimer);
   clearInterval(driftTimer);
   clearInterval(clockTimer);
+  clearTimeout(revealFallbackT);
   const nativeRestore = setNativeWindow({ awake: false, dimScreen: false, fullscreen: false });
   const el = activeEl;
   el._cleanupPower?.();
@@ -96,10 +109,17 @@ function enterAodVisual(wrap, rp) {
 
 export function openRestScreen({ startLocked = false, forceLock = false, instant = false } = {}) {
   const signalReady = (el) => {
-    if (!instant || !isNative()) return;
+    if (!instant) return;
+    if (!isNative()) {
+      requestAnimationFrame(() => { el?.classList.remove('instant'); playRestReveal(el); });
+      return;
+    }
     requestAnimationFrame(() => requestAnimationFrame(() => {
       el?.classList.remove('instant');
       call('LidaRest', 'notifyRestReady').catch(() => {});
+      // Segurança: se o evento nativo não chegar, anima mesmo assim
+      clearTimeout(revealFallbackT);
+      revealFallbackT = setTimeout(() => playRestReveal(el), 900);
     }));
   };
 
@@ -120,7 +140,7 @@ export function openRestScreen({ startLocked = false, forceLock = false, instant
       closeUnlockUi(activeEl);
       updateSlideLabel(activeEl);
     }
-    if (instant) activeEl.classList.add('open', 'instant');
+    if (instant) activeEl.classList.add('open', 'instant', 'pre-reveal');
     signalReady(activeEl);
     return;
   }
@@ -132,7 +152,7 @@ export function openRestScreen({ startLocked = false, forceLock = false, instant
 
   const bgUrl = rp.blurPhoto && blurredWpUrl ? blurredWpUrl : customWpUrl;
   const wrap = document.createElement('div');
-  wrap.className = instant ? 'ln-rest-wrap open instant' : 'ln-rest-wrap';
+  wrap.className = instant ? 'ln-rest-wrap open instant pre-reveal' : 'ln-rest-wrap';
   wrap.innerHTML = `
     <div class="ln-rest-bg"${bgUrl ? ` style="background-image:url('${esc(bgUrl)}')"` : ''}></div>
     <div class="ln-rest-scrim"></div>

@@ -48,6 +48,7 @@ public class LidaWellbeingPlugin extends Plugin {
     static final String PREFS = "lida_wellbeing";
     static final String KEY_RULES = "rules_json";
     static final String KEY_HARDENING = "hardening_json";
+    static final String KEY_BANK_APPS = "bank_apps_json";
     private static final String ACTION_PREFS = "lida_island_actions";
     private static final String KEY_ACTIONS = "queue";
 
@@ -135,13 +136,66 @@ public class LidaWellbeingPlugin extends Plugin {
     public void syncRules(PluginCall call) {
         JSArray rules = call.getArray("rules");
         JSObject hardening = call.getObject("hardening");
+        JSArray bankApps = call.getArray("bankApps");
         SharedPreferences sp = getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         SharedPreferences.Editor ed = sp.edit();
         if (rules != null) ed.putString(KEY_RULES, rules.toString());
         if (hardening != null) ed.putString(KEY_HARDENING, hardening.toString());
+        if (bankApps != null) ed.putString(KEY_BANK_APPS, bankApps.toString());
         ed.apply();
         WellbeingAccessibilityService.reloadRules(getContext());
         call.resolve();
+    }
+
+    @PluginMethod
+    public void syncBankShield(PluginCall call) {
+        JSArray bankApps = call.getArray("bankApps");
+        if (bankApps != null) {
+            getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    .edit().putString(KEY_BANK_APPS, bankApps.toString()).apply();
+            WellbeingAccessibilityService.reloadRules(getContext());
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void disableAccessibilityForBanking(PluginCall call) {
+        Context ctx = getContext();
+        JSObject ret = new JSObject();
+        if (!WellbeingAccessibilityService.canDisableProtectionNow(ctx)) {
+            ret.put("ok", false);
+            ret.put("reason", "strict");
+            call.resolve(ret);
+            return;
+        }
+        boolean disabled = WellbeingAccessibilityService.disableSelfService();
+        BankSafeWellbeingMonitor.onAccessibilityStateChanged(false);
+        ret.put("ok", disabled);
+        ret.put("reason", disabled ? "disabled" : "manual");
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void removeDeviceAdmin(PluginCall call) {
+        Context ctx = getContext();
+        JSObject ret = new JSObject();
+        if (!WellbeingAccessibilityService.canDisableProtectionNow(ctx)) {
+            ret.put("ok", false);
+            ret.put("reason", "strict");
+            call.resolve(ret);
+            return;
+        }
+        try {
+            DevicePolicyManager dpm = (DevicePolicyManager) ctx.getSystemService(Context.DEVICE_POLICY_SERVICE);
+            ComponentName cn = new ComponentName(ctx, LidaDeviceAdminReceiver.class);
+            if (dpm != null && dpm.isAdminActive(cn)) {
+                dpm.removeActiveAdmin(cn);
+            }
+            ret.put("ok", true);
+        } catch (Exception e) {
+            ret.put("ok", false);
+        }
+        call.resolve(ret);
     }
 
     @PluginMethod
@@ -236,6 +290,7 @@ public class LidaWellbeingPlugin extends Plugin {
         ret.put("calendar", ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED);
         ret.put("microphone", ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED);
         ret.put("strictActive", WellbeingAccessibilityService.isStrictActive(ctx));
+        ret.put("bankSafeModeActive", !isAccessibilityEnabled(ctx) && hasUsageAccess(ctx) && FocusService.canOverlay(ctx));
         call.resolve(ret);
     }
 

@@ -96,6 +96,7 @@ public class MainActivity extends BridgeActivity {
             }
             ViewGroup root = findViewById(android.R.id.content);
             if (root != null) LidaWidgetHostPlugin.initHost(this, root);
+            BankSafeWellbeingMonitor.init(getApplicationContext());
 
             // Intercepta tela apagando/ligando para o modo opcional de Tela de Descanso pelo botão Power.
             screenOffReceiver = new BroadcastReceiver() {

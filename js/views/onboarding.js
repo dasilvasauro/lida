@@ -80,7 +80,7 @@ export function openOnboarding(onDone) {
           ${pRow('battery', 'Sem restrições de bateria', guard.batteryUnrestricted)}
           ${pRow('overlay', 'Sobrepor a outros apps', guard.overlay)}
           ${pRow('usage', 'Acesso de uso', guard.usageAccess)}
-          ${pRow('accessibility', 'Acessibilidade (escurecer tela)', guard.accessibility)}
+          ${pRow('accessibility', 'Acessibilidade (opcional · desative se seu banco bloquear Pix)', guard.accessibility)}
           ${pRow('microphone', 'Microfone (tarefas por voz)', guard.microphone)}
           ${pRow('calendar', 'Calendário nativo', guard.calendar)}
         </div>`;

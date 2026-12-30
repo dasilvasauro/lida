@@ -180,6 +180,7 @@ public class LidaLauncherPlugin extends Plugin {
         }
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         MainActivity.markExternalAppLaunch();
+        BankSafeWellbeingMonitor.onExternalAppLaunched(pkg);
         JSObject rect = call.getObject("rect");
         Activity act = getActivity();
         if (act != null) {

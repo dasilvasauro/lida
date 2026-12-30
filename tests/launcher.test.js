@@ -19,7 +19,7 @@ const { ALL_PAGES, defaultPagesConfig, movePage, togglePageHidden, activePagesLi
 const { parseNatural, normalizeSpokenPt, createDictionary, setAlias, removeAlias, learnFromTask, rejectSuggestion, listLearnedRules } = await import('../js/core/nlp.js');
 const { evalCalc, stopwatchTotalMs, fmtMs, defaultPomo, nextPomoPhase, loadStandaloneAlarms, saveStandaloneAlarms, createAlarm, fmtAlarmTime } = await import('../js/core/toolkit.js');
 const { defaultAppsConfig, addPinnedApp, removePinnedApp, renameAppAlias, createFolder, moveAppToFolder, deleteFolder, groupedApps, displayAppName } = await import('../js/core/launcher-apps.js');
-const { defaultRule, defaultTimeControlPrefs, computeDimState, isInSchedule, isStrictActive, MAX_DIM_ALPHA } = await import('../js/core/wellbeing.js');
+const { defaultRule, defaultTimeControlPrefs, loadProtectedBankApps, saveProtectedBankApps, computeDimState, isInSchedule, isStrictActive, MAX_DIM_ALPHA } = await import('../js/core/wellbeing.js');
 const { defaultRestPrefs, REST_CLOCK_STYLES, timeInWordsPt, validateRestSecret, setRestLock, verifyRestSecret, hasRestLockConfigured } = await import('../js/core/rest.js');
 
 test('flavor: helpers do Launcher preservam comportamento padrão', () => {
@@ -136,6 +136,8 @@ test('wellbeing: escurecimento gradual, bloqueio, agenda e modo estrito', () => 
   assert.equal(tc.enabled, true);
   assert.equal(tc.useAsNotificationChannel, true);
   assert.equal(tc.defaultDisplayMode, 'remaining');
+  saveProtectedBankApps(['com.cooperativa.pix', 'com.cooperativa.pix']);
+  assert.deepEqual(loadProtectedBankApps(), ['com.cooperativa.pix']);
 });
 
 test('rest: estilos de relógio, hora escrita em PT e segurança independente', async () => {
