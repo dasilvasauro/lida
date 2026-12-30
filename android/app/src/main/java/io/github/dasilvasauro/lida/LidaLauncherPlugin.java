@@ -5,19 +5,27 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.SharedPreferences;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.content.res.Resources;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Typeface;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
+import android.graphics.fonts.Font;
+import android.graphics.fonts.SystemFonts;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
 import android.util.Base64;
 import android.view.WindowManager;
+import android.widget.TextView;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -28,6 +36,8 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.nio.ByteBuffer;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -209,21 +219,184 @@ public class LidaLauncherPlugin extends Plugin {
 
     @PluginMethod
     public void getSystemFont(PluginCall call) {
-        JSObject ret = new JSObject();
-        // Verifica arquivos comuns de fonte de sistema no Android/Samsung One UI
-        String[] candidates = new String[] {
-                "/system/fonts/SamsungOne-Regular.ttf",
-                "/system/fonts/SEC-Regular.ttf",
-                "/system/fonts/Roboto-Regular.ttf"
-        };
-        for (String path : candidates) {
-            File f = new File(path);
-            if (f.exists() && f.canRead()) {
-                ret.put("name", f.getName());
-                ret.put("path", path);
-                break;
-            }
+        Activity act = getActivity();
+        Context baseCtx = getContext();
+        if (act != null) {
+            act.runOnUiThread(() -> {
+                TextView tv = new TextView(act);
+                Typeface activeTf = tv.getTypeface() != null ? tv.getTypeface() : Typeface.DEFAULT;
+                String sig = act.getResources().getConfiguration().toString() + "#" + activeTf.hashCode();
+                executor.execute(() -> resolveActiveSystemFont(baseCtx, activeTf, sig, call));
+            });
+        } else {
+            TextView tv = new TextView(baseCtx);
+            Typeface activeTf = tv.getTypeface() != null ? tv.getTypeface() : Typeface.DEFAULT;
+            String sig = baseCtx.getResources().getConfiguration().toString() + "#" + activeTf.hashCode();
+            executor.execute(() -> resolveActiveSystemFont(baseCtx, activeTf, sig, call));
         }
+    }
+
+    private static final int FONT_MAX_BYTES = 6_000_000;
+    private static final String FONT_SAMPLE = "AgQRSg14";
+    private static final int FONT_W = 168;
+    private static final int FONT_H = 56;
+
+    private static byte[] renderFontSample(Typeface tf) {
+        Bitmap bmp = Bitmap.createBitmap(FONT_W, FONT_H, Bitmap.Config.ALPHA_8);
+        Canvas c = new Canvas(bmp);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setColor(Color.WHITE);
+        p.setTextSize(36f);
+        p.setTypeface(tf);
+        c.drawText(FONT_SAMPLE, 6f, 42f, p);
+        ByteBuffer buf = ByteBuffer.allocate(bmp.getByteCount());
+        bmp.copyPixelsToBuffer(buf);
+        bmp.recycle();
+        return buf.array();
+    }
+
+    private static long diffBytes(byte[] a, byte[] b) {
+        long sum = 0L;
+        int len = Math.min(a.length, b.length);
+        for (int i = 0; i < len; i++) {
+            sum += Math.abs((a[i] & 0xff) - (b[i] & 0xff));
+        }
+        return sum;
+    }
+
+    private static void copyFile(File src, File dst) throws Exception {
+        try (FileInputStream in = new FileInputStream(src); FileOutputStream out = new FileOutputStream(dst)) {
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+        }
+    }
+
+    private static byte[] readFileBytes(File f) throws Exception {
+        try (FileInputStream in = new FileInputStream(f); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            return out.toByteArray();
+        }
+    }
+
+    private static void resolveActiveSystemFont(Context ctx, Typeface activeTf, String sig, PluginCall call) {
+        JSObject ret = new JSObject();
+        try {
+            SharedPreferences sp = ctx.getSharedPreferences("lida_sysfont", Context.MODE_PRIVATE);
+            File cacheFile = new File(ctx.getCacheDir(), "active_sysfont.bin");
+            if (sig.equals(sp.getString("sig", "")) && cacheFile.exists() && cacheFile.length() > 0 && cacheFile.length() <= FONT_MAX_BYTES) {
+                String name = sp.getString("name", "system.ttf");
+                byte[] bytes = readFileBytes(cacheFile);
+                ret.put("name", name);
+                ret.put("base64", Base64.encodeToString(bytes, Base64.NO_WRAP));
+                ret.put("mime", name.toLowerCase().endsWith(".otf") ? "font/otf" : "font/ttf");
+                call.resolve(ret);
+                return;
+            }
+
+            byte[] ref = renderFontSample(activeTf);
+            long bestDiff = Long.MAX_VALUE;
+            String bestName = null;
+            File tmpFile = new File(ctx.getCacheDir(), "cand_sysfont.bin");
+
+            // 1. Pacotes de fontes instalados (Samsung FlipFont, Monotype, zFont etc.)
+            PackageManager pm = ctx.getPackageManager();
+            List<ApplicationInfo> apps = pm.getInstalledApplications(0);
+            for (ApplicationInfo ai : apps) {
+                String pkg = ai.packageName != null ? ai.packageName.toLowerCase() : "";
+                if (!pkg.startsWith("com.monotype.android.font") && !pkg.contains(".font.") && !pkg.contains("flipfont") && !pkg.contains("zfont")) continue;
+                try {
+                    Resources res = pm.getResourcesForApplication(ai.packageName);
+                    String[] assets = res.getAssets().list("fonts");
+                    if (assets == null) continue;
+                    for (String asset : assets) {
+                        String low = asset.toLowerCase();
+                        if (!low.endsWith(".ttf") && !low.endsWith(".otf")) continue;
+                        if (low.contains("bold") || low.contains("italic") || low.contains("light") || low.contains("thin")) continue;
+                        try (InputStream is = res.getAssets().open("fonts/" + asset); FileOutputStream fos = new FileOutputStream(tmpFile)) {
+                            byte[] buf = new byte[8192];
+                            int total = 0;
+                            int n;
+                            boolean tooBig = false;
+                            while ((n = is.read(buf)) > 0) {
+                                total += n;
+                                if (total > FONT_MAX_BYTES) { tooBig = true; break; }
+                                fos.write(buf, 0, n);
+                            }
+                            if (tooBig || total == 0) continue;
+                        }
+                        Typeface cand = Typeface.createFromFile(tmpFile);
+                        long d = diffBytes(ref, renderFontSample(cand));
+                        if (d < bestDiff) {
+                            bestDiff = d;
+                            bestName = asset;
+                            copyFile(tmpFile, cacheFile);
+                        }
+                        if (bestDiff == 0L) break;
+                    }
+                } catch (Exception ignored) {}
+                if (bestDiff == 0L) break;
+            }
+
+            // 2. Fontes conhecidas do sistema Samsung / Android
+            if (bestDiff > 0L) {
+                String[] known = new String[] {
+                        "/system/fonts/SamsungOneUI-Regular.ttf",
+                        "/system/fonts/SamsungOne-Regular.ttf",
+                        "/system/fonts/SEC-Regular.ttf",
+                        "/system/fonts/SECRobotoLight-Regular.ttf",
+                        "/system/fonts/Roboto-Regular.ttf",
+                        "/system/fonts/DroidSans.ttf"
+                };
+                for (String path : known) {
+                    File f = new File(path);
+                    if (!f.exists() || !f.canRead() || f.length() == 0 || f.length() > FONT_MAX_BYTES) continue;
+                    try {
+                        Typeface cand = Typeface.createFromFile(f);
+                        long d = diffBytes(ref, renderFontSample(cand));
+                        if (d < bestDiff) {
+                            bestDiff = d;
+                            bestName = f.getName();
+                            copyFile(f, cacheFile);
+                        }
+                        if (bestDiff == 0L) break;
+                    } catch (Exception ignored) {}
+                }
+            }
+
+            // 3. API 29+: varredura em SystemFonts caso ainda não haja correspondência exata
+            if (bestDiff > 0L && Build.VERSION.SDK_INT >= 29) {
+                for (Font font : SystemFonts.getAvailableFonts()) {
+                    File f = font.getFile();
+                    if (f == null || !f.exists() || !f.canRead() || f.length() == 0 || f.length() > FONT_MAX_BYTES) continue;
+                    String low = f.getName().toLowerCase();
+                    if (!low.endsWith(".ttf") && !low.endsWith(".otf")) continue;
+                    if (low.contains("emoji") || low.contains("cjk") || low.contains("noto") || low.contains("mono") || low.contains("italic") || low.contains("bold")) continue;
+                    if (!low.contains("regular") && !low.contains("sans") && !low.contains("sec") && !low.contains("samsung")) continue;
+                    try {
+                        Typeface cand = Typeface.createFromFile(f);
+                        long d = diffBytes(ref, renderFontSample(cand));
+                        if (d < bestDiff) {
+                            bestDiff = d;
+                            bestName = f.getName();
+                            copyFile(f, cacheFile);
+                        }
+                        if (bestDiff == 0L) break;
+                    } catch (Exception ignored) {}
+                }
+            }
+
+            tmpFile.delete();
+            if (bestName != null && cacheFile.exists() && cacheFile.length() > 0 && cacheFile.length() <= FONT_MAX_BYTES) {
+                sp.edit().putString("sig", sig).putString("name", bestName).apply();
+                byte[] bytes = readFileBytes(cacheFile);
+                ret.put("name", bestName);
+                ret.put("base64", Base64.encodeToString(bytes, Base64.NO_WRAP));
+                ret.put("mime", bestName.toLowerCase().endsWith(".otf") ? "font/otf" : "font/ttf");
+            }
+        } catch (Exception ignored) {}
         call.resolve(ret);
     }
 

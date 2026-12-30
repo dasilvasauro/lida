@@ -22,9 +22,11 @@ let clockTimer = null;
 let locked = false;
 let dimmed = false;
 let customWpUrl = '';
+let blurredWpUrl = '';
 
-export function setRestWallpaperUrl(url) {
+export function setRestWallpaperUrl(url, blurred = '') {
   customWpUrl = url || '';
+  blurredWpUrl = blurred || '';
 }
 
 export function isRestOpen() {
@@ -72,10 +74,11 @@ export function openRestScreen({ startLocked = false } = {}) {
   locked = !!(startLocked && canLock);
   dimmed = false;
 
+  const bgUrl = rp.blurPhoto && blurredWpUrl ? blurredWpUrl : customWpUrl;
   const wrap = document.createElement('div');
   wrap.className = 'ln-rest-wrap';
   wrap.innerHTML = `
-    <div class="ln-rest-bg"${customWpUrl ? ` style="background-image:url('${esc(customWpUrl)}')"` : ''}></div>
+    <div class="ln-rest-bg"${bgUrl ? ` style="background-image:url('${esc(bgUrl)}')"` : ''}></div>
     <div class="ln-rest-scrim"></div>
     <div class="ln-rest-stage" data-rest-stage>
       <div class="ln-rest-lock-badge" data-lock-badge hidden>

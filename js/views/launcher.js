@@ -36,7 +36,6 @@ import { openFlowSetup } from './flow.js';
 
 const getPageViews = () => ({
   widgets: widgetsView,
-  apps: appsView,
   hoje: null,
   toolkit: toolkitView,
   planejar: planView,
@@ -54,6 +53,7 @@ const getOverlayViews = () => ({
 let pagesCfg = loadPagesConfig();
 let activeIndex = 0;
 let activeOverlay = null;
+let appsDrawerOpen = false;
 let pagerEl = null;
 let minuteTimeout = null;
 let globalBound = false;
@@ -67,6 +67,7 @@ let achievementTimer = null;
 let nlpDict = loadDictionary();
 let listeningVoice = false;
 let customWpUrl = '';
+let blurredWpUrl = '';
 
 export function homeCoachMessage({ done, total, hour, name }) {
   const who = name ? `, ${name}` : '';
@@ -135,12 +136,40 @@ export function closeOverlay() {
 }
 
 export const launcherHasOverlay = () => !!activeOverlay;
+export const launcherHasAppsDrawer = () => appsDrawerOpen;
+
+export function launcherOpenAppsDrawer() {
+  const dr = document.getElementById('ln-apps-drawer');
+  if (!dr) return false;
+  closeOverlay();
+  appsDrawerOpen = true;
+  dr.hidden = false;
+  const body = dr.querySelector('[data-apps-body]');
+  if (body && !body.dataset.rendered) {
+    body.dataset.rendered = '1';
+    safeRender(appsView, body, 'apps-drawer');
+  }
+  requestAnimationFrame(() => dr.classList.add('open'));
+  syncWidgets();
+  return true;
+}
+
+export function launcherCloseAppsDrawer() {
+  const dr = document.getElementById('ln-apps-drawer');
+  if (!dr || !appsDrawerOpen) return false;
+  appsDrawerOpen = false;
+  dr.classList.remove('open');
+  dr.style.transform = '';
+  setTimeout(() => { if (!appsDrawerOpen && dr) dr.hidden = true; }, 260);
+  syncWidgets();
+  return true;
+}
 
 function syncWidgets() {
   const list = getActivePages();
   const curId = list[activeIndex]?.id;
   const pageEl = pagerEl?.querySelector('[data-page="widgets"]');
-  syncWidgetHostBounds(pageEl, curId === 'widgets' && !activeOverlay);
+  syncWidgetHostBounds(pageEl, curId === 'widgets' && !activeOverlay && !appsDrawerOpen);
 }
 
 /* ---------- Pílula discreta de Conquistas / Nível / Ofensiva ---------- */
@@ -189,33 +218,133 @@ function scheduleMinuteTick() {
   }, delay);
 }
 
-/* ---------- Papel de parede compartilhado (Rest Screen + Fundo Embaçado do Launcher) ---------- */
+/* ---------- Pré-desfoque rápido em Canvas (1 única vez, 60 FPS no Galaxy S10e!) ---------- */
+function boxBlurPass(src, dst, w, h, r, horizontal) {
+  const div = r * 2 + 1;
+  if (horizontal) {
+    for (let y = 0; y < h; y++) {
+      const row = y * w;
+      let rs = 0; let gs = 0; let bs = 0;
+      for (let i = -r; i <= r; i++) {
+        const idx = (row + Math.max(0, Math.min(w - 1, i))) * 4;
+        rs += src[idx]; gs += src[idx + 1]; bs += src[idx + 2];
+      }
+      for (let x = 0; x < w; x++) {
+        const o = (row + x) * 4;
+        dst[o] = rs / div; dst[o + 1] = gs / div; dst[o + 2] = bs / div; dst[o + 3] = 255;
+        const pOut = (row + Math.max(0, x - r)) * 4;
+        const pIn = (row + Math.min(w - 1, x + r + 1)) * 4;
+        rs += src[pIn] - src[pOut];
+        gs += src[pIn + 1] - src[pOut + 1];
+        bs += src[pIn + 2] - src[pOut + 2];
+      }
+    }
+  } else {
+    for (let x = 0; x < w; x++) {
+      let rs = 0; let gs = 0; let bs = 0;
+      for (let i = -r; i <= r; i++) {
+        const idx = (Math.max(0, Math.min(h - 1, i)) * w + x) * 4;
+        rs += src[idx]; gs += src[idx + 1]; bs += src[idx + 2];
+      }
+      for (let y = 0; y < h; y++) {
+        const o = (y * w + x) * 4;
+        dst[o] = rs / div; dst[o + 1] = gs / div; dst[o + 2] = bs / div; dst[o + 3] = 255;
+        const pOut = (Math.max(0, y - r) * w + x) * 4;
+        const pIn = (Math.min(h - 1, y + r + 1) * w + x) * 4;
+        rs += src[pIn] - src[pOut];
+        gs += src[pIn + 1] - src[pOut + 1];
+        bs += src[pIn + 2] - src[pOut + 2];
+      }
+    }
+  }
+}
+
+function preblurImageDataUrl(dataUrl, blurPx = 22) {
+  return new Promise((resolve) => {
+    if (!dataUrl || typeof Image === 'undefined') return resolve(dataUrl || '');
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const maxSide = 240;
+        const scale = Math.min(1, maxSide / Math.max(img.width || 1, img.height || 1));
+        const w = Math.max(16, Math.round((img.width || maxSide) * scale));
+        const h = Math.max(16, Math.round((img.height || maxSide) * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, w, h);
+        const r = Math.max(2, Math.min(18, Math.round(blurPx * 0.42)));
+        const imgData = ctx.getImageData(0, 0, w, h);
+        const bufA = new Uint8ClampedArray(imgData.data);
+        const bufB = new Uint8ClampedArray(bufA.length);
+        for (let pass = 0; pass < 3; pass++) {
+          boxBlurPass(bufA, bufB, w, h, r, true);
+          boxBlurPass(bufB, bufA, w, h, r, false);
+        }
+        imgData.data.set(bufA);
+        ctx.putImageData(imgData, 0, 0);
+        resolve(canvas.toDataURL('image/jpeg', 0.86));
+      } catch {
+        resolve(dataUrl);
+      }
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
+}
+
+/* ---------- Papel de parede compartilhado (original nítida + versão pré-embaçada 60 FPS) ---------- */
 export async function applyLauncherBackground() {
   const gp = storedGlassPrefs();
   applyGlassPrefs(gp);
   const wpEl = document.querySelector('.ln-wallpaper');
+  const blurPx = Number(gp.blurPx) || 22;
   if (app.idb) {
     try {
       const saved = await app.idb.get('meta', 'rest_wallpaper');
       customWpUrl = typeof saved === 'string' ? saved : '';
-      setRestWallpaperUrl(customWpUrl);
+      if (customWpUrl) {
+        const cachedBlur = await app.idb.get('meta', 'rest_wallpaper_blur');
+        const cachedPx = await app.idb.get('meta', 'rest_wallpaper_blur_px');
+        if (typeof cachedBlur === 'string' && cachedBlur && Number(cachedPx) === blurPx) {
+          blurredWpUrl = cachedBlur;
+        } else {
+          blurredWpUrl = await preblurImageDataUrl(customWpUrl, blurPx);
+          await app.idb.put('meta', blurredWpUrl, 'rest_wallpaper_blur');
+          await app.idb.put('meta', blurPx, 'rest_wallpaper_blur_px');
+        }
+      } else {
+        blurredWpUrl = '';
+      }
+      setRestWallpaperUrl(customWpUrl, blurredWpUrl);
     } catch { /* ignora */ }
   }
   if (wpEl) {
-    wpEl.style.backgroundImage = customWpUrl ? `url('${customWpUrl}')` : '';
+    wpEl.style.backgroundImage = blurredWpUrl ? `url('${blurredWpUrl}')` : '';
   }
   if (isNative()) {
     call('LidaLauncher', 'setWallpaperMode', {
       showSystemWallpaper: gp.bgMode === 'system',
-      blurRadius: Math.round((gp.blurPx || 22) * 1.5),
+      blurRadius: Math.round(blurPx * 1.4),
     }).catch(() => {});
   }
 }
 
 export async function saveCustomWallpaper(dataUrl) {
   if (app.idb) {
-    if (dataUrl) await app.idb.put('meta', dataUrl, 'rest_wallpaper');
-    else await app.idb.del('meta', 'rest_wallpaper');
+    if (dataUrl) {
+      const gp = storedGlassPrefs();
+      const blurPx = Number(gp.blurPx) || 22;
+      const blurred = await preblurImageDataUrl(dataUrl, blurPx);
+      await app.idb.put('meta', dataUrl, 'rest_wallpaper');
+      await app.idb.put('meta', blurred, 'rest_wallpaper_blur');
+      await app.idb.put('meta', blurPx, 'rest_wallpaper_blur_px');
+    } else {
+      await app.idb.del('meta', 'rest_wallpaper');
+      await app.idb.del('meta', 'rest_wallpaper_blur');
+      await app.idb.del('meta', 'rest_wallpaper_blur_px');
+    }
   }
   await applyLauncherBackground();
 }
@@ -260,6 +389,13 @@ export function mountLauncherShell() {
           ${pages.map((p, i) => `<button type="button" class="ln-dot${i === activeIndex ? ' on' : ''}" data-dot="${i}" aria-label="${esc(p.label)}" title="${esc(p.label)}"></button>`).join('')}
         </div>
       </footer>
+      <div class="ln-apps-drawer" id="ln-apps-drawer" hidden>
+        <div class="ln-ad-head" data-ad-handle>
+          <span class="ln-ad-pill" aria-hidden="true"></span>
+          <button type="button" class="icon-btn ln-ad-close" data-ad-close aria-label="Fechar">${icon('dn', 'sm')}</button>
+        </div>
+        <div class="ln-ad-body" data-apps-body></div>
+      </div>
       <div class="ln-overlay" id="ln-overlay" hidden>
         <header class="ln-ov-head">
           <button type="button" class="icon-btn" data-ov-back aria-label="Voltar">${icon('back')}</button>
@@ -268,6 +404,8 @@ export function mountLauncherShell() {
         <div class="ln-ov-body" data-ov-body></div>
       </div>
     </div>`;
+
+  bindAppsDrawerGestures();
 
   applyLauncherBackground();
 
@@ -308,7 +446,8 @@ export function mountLauncherShell() {
   if (!globalBound) {
     globalBound = true;
     window.addEventListener('lida:achievement', (e) => showAchievement(e.detail || {}));
-    window.addEventListener('lida:home', () => launcherGoTo(getHomeIndex()));
+    window.addEventListener('lida:home', () => { launcherCloseAppsDrawer(); closeOverlay(); launcherGoTo(getHomeIndex()); });
+    window.addEventListener('lida:close-apps', () => launcherCloseAppsDrawer());
     window.addEventListener('lida:rest-changed', syncWidgets);
     window.addEventListener('lida:system-screen-on', () => {
       const rp = loadRestPrefs();
@@ -407,7 +546,7 @@ function compactCheckinCard(S, day) {
   </button>`;
 }
 
-/* ---------- Tela Início (SEM relógio · Lidinho · Ofensiva · Timeline navegável · Voz + NLP) ---------- */
+/* ---------- Tela Início (Clean · Sem relógio · Gesto elástico Apps/Descanso · Barra fixa sólida) ---------- */
 function paintHome() {
   const el = document.querySelector('[data-inner="hoje"]');
   if (!el) return;
@@ -416,16 +555,13 @@ function paintHome() {
   if (!selectedDay) selectedDay = todayIso;
   const isToday = selectedDay === todayIso;
   const d = now();
-  const B = buckets(S, selectedDay);
   const BToday = buckets(S, todayIso);
   const totalToday = BToday.today.length + BToday.doneToday.length;
   const doneToday = BToday.doneToday.length;
-  const doneFrac = totalToday ? doneToday / totalToday : 0;
 
   const hs = S.habit.filter((h) => !h.archived && isScheduled(h, todayIso));
   const hd = hs.filter((h) => isDone(S, h, todayIso)).length;
   const water = waterToday(S, todayIso);
-  const wGoal = waterGoal(S);
   const stInfo = streakInfo(S);
   const mood = streakMood(stInfo);
   const coach = homeCoachMessage({ done: doneToday, total: totalToday, hour: d.getHours(), name: displayName() });
@@ -438,7 +574,7 @@ function paintHome() {
   const calEvents = nativeEvents.filter((e) => e.date === selectedDay);
   const screenSec = Math.floor(screenTimeMs / 1000);
 
-  // Tira navegável de 7 dias ao redor de selectedDay
+  // Tira navegável de 7 dias ao redor de hoje
   const stripStart = addDays(todayIso, -1);
   const weekDays = Array.from({ length: 7 }, (_, i) => {
     const iso = addDays(stripStart, i);
@@ -446,108 +582,121 @@ function paintHome() {
     return { iso, letter: WD_LETTER[weekday(iso)], num: Number(iso.slice(8)), hasTasks, active: iso === selectedDay, isToday: iso === todayIso };
   });
 
+  const savedScroll = el.querySelector('[data-home-scroll]')?.scrollTop || 0;
+
   el.innerHTML = `
-    <div class="ln-home">
-      <div class="ln-ach" data-ln-ach hidden></div>
+    <div class="ln-home-shell">
+      <div class="ln-pull-ind top" data-pull-top aria-hidden="true">${icon('moon', 'sm')}<span data-pull-top-txt>Puxe para Descanso</span></div>
+      <div class="ln-home-scroll" data-home-scroll>
+        <div class="ln-home-content" data-home-content>
+          <div class="ln-ach" data-ln-ach hidden></div>
 
-      <header class="ln-glass-card ln-coach-hero">
-        <div class="ln-coach-top">
-          <img class="ln-lidinho" src="${moodSrc(mood)}" alt="Lidinho" width="52" height="52">
-          <div class="grow">
-            <div class="ln-coach-date">${esc(fmtDayLong(todayIso))}</div>
-            <p class="ln-coach-msg">${esc(coach)}</p>
-          </div>
-          <div class="ln-hero-controls">
-            ${streakPill(S)}
-            ${totalToday ? ring(doneFrac, { size: 38, stroke: 4, label: `${doneToday}/${totalToday}` }) : ''}
-          </div>
-        </div>
-        <div class="ln-summary-pills">
-          <button type="button" class="ln-pill" data-ln-weather>
-            ${icon(weatherData?.icon || 'cloudSun', 'sm')}
-            <span>${weatherData ? `${weatherData.temp}° · ${esc(weatherData.label)}` : 'Clima'}</span>
+          <header class="ln-header-clean">
+            <div class="ln-top-clean">
+              <div class="ln-top-date">
+                <span>${esc(fmtDayLong(todayIso))}</span>
+                <button type="button" class="ln-inline-weather" data-ln-weather aria-label="Clima">
+                  ${icon(weatherData?.icon || 'cloudSun', 'sm')}
+                  <span>${weatherData ? `${weatherData.temp}°` : 'Clima'}</span>
+                </button>
+              </div>
+              <div class="ln-top-acts">
+                ${streakPill(S)}
+                <button type="button" class="icon-btn" data-ln-rest aria-label="Tela de descanso" title="Tela de descanso">${icon('moon', 'sm')}</button>
+                <button type="button" class="icon-btn" data-ln-settings aria-label="Ajustes">${icon('settings', 'sm')}</button>
+              </div>
+            </div>
+            <div class="ln-coach-clean">
+              <img class="ln-lidinho-sm" src="${moodSrc(mood)}" alt="Lidinho" width="36" height="36">
+              <p class="ln-coach-msg grow">${esc(coach)}</p>
+              ${totalToday ? `<span class="ln-prog-badge">${doneToday}/${totalToday}</span>` : ''}
+            </div>
+            <div class="ln-meta-strip">
+              ${hs.length ? `<button type="button" data-ln-hab>${icon('habit', 'sm')}<span>${hd}/${hs.length}</span></button>` : ''}
+              <button type="button" data-ln-hab>${icon('water', 'sm')}<span>${fmtMl(water)}</span></button>
+              ${screenSec >= 60 ? `<button type="button" data-ln-wb>${icon('stopwatch', 'sm')}<span>${formatDuration(screenSec)}</span></button>` : ''}
+              <button type="button" data-ln-flow>${icon('flow', 'sm')}<span>Flow</span></button>
+            </div>
+          </header>
+
+          ${compactCheckinCard(S, todayIso)}
+
+          <section class="ln-section">
+            <div class="ln-tl-nav">
+              <button type="button" class="icon-btn" data-day-shift="-1" aria-label="Dia anterior">${icon('left', 'sm')}</button>
+              <div class="ln-week-strip">
+                ${weekDays.map((wd) => `<button type="button" class="ln-wd${wd.active ? ' on' : ''}${wd.isToday ? ' today' : ''}" data-day-pick="${wd.iso}">
+                  <small>${wd.letter}</small><b>${wd.num}</b>${wd.hasTasks ? '<i></i>' : ''}
+                </button>`).join('')}
+              </div>
+              <button type="button" class="icon-btn" data-day-shift="1" aria-label="Próximo dia">${icon('right', 'sm')}</button>
+            </div>
+            ${!isToday ? `<div class="ln-sec-head">
+              <span>${esc(fmtDayLong(selectedDay))}</span>
+              <button type="button" class="link" data-day-today>Hoje</button>
+            </div>` : ''}
+            <div class="ln-timeline">
+              ${renderTimeline(scheduled, calEvents, nowHHMM, isToday, S)}
+            </div>
+          </section>
+
+          ${isToday && BToday.overdue.length
+            ? `<section class="ln-section">
+                <div class="ln-sec-head"><span class="late">Atrasadas (${BToday.overdue.length})</span><button type="button" class="link" data-ln-resched>Trazer para hoje</button></div>
+                ${taskList(BToday.overdue, { S })}
+              </section>`
+            : ''
+          }
+
+          ${unscheduled.length
+            ? `<section class="ln-section">
+                <div class="ln-sec-head"><span>Sem horário</span><small>${unscheduled.length}</small></div>
+                ${taskList(unscheduled, { S })}
+              </section>`
+            : ''
+          }
+
+          ${isToday && BToday.doneToday.length
+            ? `<section class="ln-section ln-done-sec">
+                <details>
+                  <summary class="ln-sec-head"><span>Concluídas hoje (${BToday.doneToday.length})</span></summary>
+                  ${taskList(BToday.doneToday, { S })}
+                </details>
+              </section>`
+            : ''
+          }
+
+          <button type="button" class="ln-apps-cue" data-open-apps-cue>
+            ${icon('up', 'sm')}<span>Deslize para cima para Aplicativos</span>
           </button>
-          <button type="button" class="ln-pill" data-ln-wb>
-            ${icon('stopwatch', 'sm')}
-            <span>${screenSec >= 60 ? formatDuration(screenSec) : 'Uso hoje'}</span>
-          </button>
-          ${hs.length ? `<button type="button" class="ln-pill" data-ln-hab>${icon('habit', 'sm')}<span>${hd}/${hs.length}</span></button>` : ''}
-          <button type="button" class="ln-pill" data-ln-hab>${icon('water', 'sm')}<span>${fmtMl(water)}/${fmtMl(wGoal)}</span></button>
-          <button type="button" class="ln-pill" data-ln-flow>${icon('flow', 'sm')}<span>Flow</span></button>
-          <button type="button" class="ln-pill" data-ln-rest aria-label="Tela de descanso">${icon('moon', 'sm')}<span>Descanso</span></button>
-          <button type="button" class="ln-pill" data-ln-settings aria-label="Ajustes">${icon('settings', 'sm')}</button>
         </div>
-      </header>
+      </div>
+      <div class="ln-pull-ind bottom" data-pull-bot aria-hidden="true">${icon('apps', 'sm')}<span data-pull-bot-txt>Puxe para Aplicativos</span></div>
 
-      ${compactCheckinCard(S, todayIso)}
-
-      <section class="ln-section">
-        <div class="ln-tl-nav">
-          <button type="button" class="icon-btn" data-day-shift="-1" aria-label="Dia anterior">${icon('left', 'sm')}</button>
-          <div class="ln-week-strip">
-            ${weekDays.map((wd) => `<button type="button" class="ln-wd${wd.active ? ' on' : ''}${wd.isToday ? ' today' : ''}" data-day-pick="${wd.iso}">
-              <small>${wd.letter}</small><b>${wd.num}</b>${wd.hasTasks ? '<i></i>' : ''}
-            </button>`).join('')}
-          </div>
-          <button type="button" class="icon-btn" data-day-shift="1" aria-label="Próximo dia">${icon('right', 'sm')}</button>
-        </div>
-        <div class="ln-sec-head">
-          <span>${isToday ? 'Timeline de Hoje' : esc(fmtDayLong(selectedDay))}</span>
-          <div style="display:flex;gap:.5rem;align-items:center">
-            ${!isToday ? '<button type="button" class="link" data-day-today>Hoje</button>' : ''}
-            <small>${scheduled.length ? `${scheduled.length} agendadas` : 'Livre'}</small>
-          </div>
-        </div>
-        <div class="ln-timeline">
-          ${renderTimeline(scheduled, calEvents, nowHHMM, isToday, S)}
-        </div>
-      </section>
-
-      ${isToday && BToday.overdue.length
-        ? `<section class="ln-section">
-            <div class="ln-sec-head"><span class="late">Atrasadas (${BToday.overdue.length})</span><button type="button" class="link" data-ln-resched>Trazer para hoje</button></div>
-            ${taskList(BToday.overdue, { S })}
-          </section>`
-        : ''
-      }
-
-      ${unscheduled.length
-        ? `<section class="ln-section">
-            <div class="ln-sec-head"><span>Sem horário</span><small>${unscheduled.length}</small></div>
-            ${taskList(unscheduled, { S })}
-          </section>`
-        : ''
-      }
-
-      ${isToday && BToday.doneToday.length
-        ? `<section class="ln-section ln-done-sec">
-            <details>
-              <summary class="ln-sec-head"><span>Concluídas hoje (${BToday.doneToday.length})</span></summary>
-              ${taskList(BToday.doneToday, { S })}
-            </details>
-          </section>`
-        : ''
-      }
-
-      <form class="ln-nlp-bar" data-nlp-form autocomplete="off">
+      <form class="ln-nlp-dock" data-nlp-form autocomplete="off">
         <div class="ln-nlp-chips" data-nlp-chips hidden></div>
         <div class="ln-nlp-row">
-          <button type="button" class="icon-btn" data-nlp-dict title="Dicionário NLP" aria-label="Dicionário NLP">${icon('book', 'sm')}</button>
-          <input type="text" data-nlp-input placeholder="Ex.: Reunião amanhã 14h urgente #Trabalho" aria-label="Adicionar tarefa">
-          <button type="button" class="icon-btn ln-mic-btn${listeningVoice ? ' listening' : ''}" data-nlp-mic title="Falar tarefa" aria-label="Falar tarefa">${icon('mic', 'sm')}</button>
+          <button type="button" class="ln-nlp-btn" data-nlp-dict title="Dicionário NLP" aria-label="Dicionário NLP">${icon('book')}</button>
+          <input type="text" data-nlp-input placeholder="Nova tarefa… (ex.: Reunião amanhã 14h)" aria-label="Adicionar tarefa">
+          <button type="button" class="ln-nlp-btn ln-mic-btn${listeningVoice ? ' listening' : ''}" data-nlp-mic title="Falar tarefa" aria-label="Falar tarefa">${icon('mic')}</button>
           <button type="submit" class="ln-nlp-send" aria-label="Adicionar tarefa">${icon('plus')}</button>
         </div>
       </form>
     </div>`;
 
+  const scrollEl = el.querySelector('[data-home-scroll]');
+  if (scrollEl && savedScroll > 0) scrollEl.scrollTop = savedScroll;
+
   paintAchievementStrip();
   bindTasks(el);
   bindStreak(el);
+  bindHomeGestures(el);
   el.querySelector('[data-ln-settings]').onclick = () => { location.hash = 'ajustes'; };
   el.querySelector('[data-ln-weather]').onclick = () => openWeatherSheet();
-  el.querySelector('[data-ln-wb]').onclick = () => { location.hash = 'ajustes-bemestar'; };
+  el.querySelector('[data-ln-wb]')?.addEventListener('click', () => { location.hash = 'ajustes-bemestar'; });
   el.querySelector('[data-ln-flow]').onclick = () => openFlowSetup();
   el.querySelector('[data-ln-rest]').onclick = () => openRestScreen();
+  el.querySelector('[data-open-apps-cue]')?.addEventListener('click', () => launcherOpenAppsDrawer());
   el.querySelectorAll('[data-ln-hab]').forEach((b) => { b.onclick = () => launcherGoTo('habitos'); });
   el.querySelector('[data-ln-claim]')?.addEventListener('click', async (e) => {
     e.currentTarget.disabled = true;
@@ -566,6 +715,177 @@ function paintHome() {
   });
   el.querySelector('[data-day-today]')?.addEventListener('click', () => { selectedDay = todayIso; paintHome(); });
   bindNlpBar(el, S, selectedDay);
+}
+
+/* ---------- Gestos elásticos simétricos: puxar cima = Descanso, puxar baixo = Apps ---------- */
+function bindHomeGestures(el) {
+  const scrollEl = el.querySelector('[data-home-scroll]');
+  const contentEl = el.querySelector('[data-home-content]');
+  const indTop = el.querySelector('[data-pull-top]');
+  const indTopTxt = el.querySelector('[data-pull-top-txt]');
+  const indBot = el.querySelector('[data-pull-bot]');
+  const indBotTxt = el.querySelector('[data-pull-bot-txt]');
+  if (!scrollEl || !contentEl) return;
+
+  const THRESHOLD = 66;
+  const elasticCurve = (raw) => Math.min(118, Math.pow(Math.max(0, raw), 0.78) * 1.35);
+
+  let tracking = false;
+  let startX = 0;
+  let startY = 0;
+  let mode = ''; // '' | 'down-rest' | 'up-apps'
+  let pullVal = 0;
+  let crossed = false;
+  let lastTapAt = 0;
+  let lastTapX = 0;
+  let lastTapY = 0;
+
+  const resetPull = () => {
+    contentEl.style.transition = 'transform .28s cubic-bezier(.22, 1, .36, 1)';
+    contentEl.style.transform = '';
+    if (indTop) { indTop.classList.remove('show', 'ready'); indTop.style.transform = ''; indTop.style.opacity = ''; }
+    if (indBot) { indBot.classList.remove('show', 'ready'); indBot.style.transform = ''; indBot.style.opacity = ''; }
+    mode = '';
+    pullVal = 0;
+    crossed = false;
+  };
+
+  scrollEl.addEventListener('touchstart', (e) => {
+    if (e.touches.length !== 1) return;
+    const t = e.touches[0];
+    startX = t.clientX;
+    startY = t.clientY;
+    tracking = true;
+    mode = '';
+    pullVal = 0;
+    crossed = false;
+    contentEl.style.transition = '';
+  }, { passive: true });
+
+  scrollEl.addEventListener('touchmove', (e) => {
+    if (!tracking || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    const dy = t.clientY - startY;
+    const dx = t.clientX - startX;
+    if (!mode) {
+      if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 12) { tracking = false; return; }
+      const atTop = scrollEl.scrollTop <= 2;
+      const atBottom = scrollEl.scrollTop + scrollEl.clientHeight >= scrollEl.scrollHeight - 2;
+      if (dy > 10 && atTop) mode = 'down-rest';
+      else if (dy < -10 && atBottom) mode = 'up-apps';
+      else return;
+    }
+
+    const raw = mode === 'down-rest' ? dy : -dy;
+    if (raw <= 0) { resetPull(); return; }
+    if (e.cancelable) e.preventDefault();
+    pullVal = elasticCurve(raw);
+    const ratio = Math.min(1, pullVal / THRESHOLD);
+    const ready = pullVal >= THRESHOLD;
+    if (ready !== crossed) {
+      crossed = ready;
+      if (ready) haptic('tick');
+    }
+
+    if (mode === 'down-rest') {
+      contentEl.style.transform = `translate3d(0, ${pullVal}px, 0)`;
+      if (indTop) {
+        indTop.classList.add('show');
+        indTop.classList.toggle('ready', ready);
+        indTop.style.opacity = String(Math.min(1, ratio * 1.15));
+        indTop.style.transform = `translate3d(-50%, ${Math.round(ratio * 46 - 24)}px, 0) scale(${0.86 + ratio * 0.18})`;
+      }
+      if (indTopTxt) indTopTxt.textContent = ready ? 'Solte para Descanso' : 'Puxe para Descanso';
+    } else if (mode === 'up-apps') {
+      contentEl.style.transform = `translate3d(0, ${-pullVal}px, 0)`;
+      if (indBot) {
+        indBot.classList.add('show');
+        indBot.classList.toggle('ready', ready);
+        indBot.style.opacity = String(Math.min(1, ratio * 1.15));
+        indBot.style.transform = `translate3d(-50%, ${Math.round(-(ratio * 46 - 24))}px, 0) scale(${0.86 + ratio * 0.18})`;
+      }
+      if (indBotTxt) indBotTxt.textContent = ready ? 'Solte para Aplicativos' : 'Puxe para Aplicativos';
+    }
+  }, { passive: false });
+
+  const finishPull = () => {
+    if (!tracking) return;
+    tracking = false;
+    const triggeredMode = mode;
+    const shouldFire = pullVal >= THRESHOLD;
+    resetPull();
+    if (shouldFire) {
+      haptic('done');
+      if (triggeredMode === 'up-apps') launcherOpenAppsDrawer();
+      else if (triggeredMode === 'down-rest') openRestScreen();
+    }
+  };
+  scrollEl.addEventListener('touchend', finishPull, { passive: true });
+  scrollEl.addEventListener('touchcancel', finishPull, { passive: true });
+
+  // Duplo toque em área vazia da tela inicial -> Tela de Descanso
+  scrollEl.addEventListener('click', (e) => {
+    if (loadRestPrefs().doubleTapRest === false) return;
+    if (e.target.closest('button, a, input, select, textarea, label, summary, .task, .ln-nlp-dock, .ln-checkin')) return;
+    const nowMs = Date.now();
+    const dx = Math.abs(e.clientX - lastTapX);
+    const dy = Math.abs(e.clientY - lastTapY);
+    if (nowMs - lastTapAt < 320 && dx < 28 && dy < 28) {
+      lastTapAt = 0;
+      haptic('tick');
+      openRestScreen();
+    } else {
+      lastTapAt = nowMs;
+      lastTapX = e.clientX;
+      lastTapY = e.clientY;
+    }
+  });
+}
+
+function bindAppsDrawerGestures() {
+  const dr = document.getElementById('ln-apps-drawer');
+  if (!dr) return;
+  const closeBtn = dr.querySelector('[data-ad-close]');
+  const body = dr.querySelector('[data-apps-body]');
+  closeBtn?.addEventListener('click', () => launcherCloseAppsDrawer());
+
+  let startY = 0;
+  let pulling = false;
+  let dy = 0;
+
+  dr.addEventListener('touchstart', (e) => {
+    if (e.touches.length !== 1 || !appsDrawerOpen) return;
+    if (body && body.scrollTop > 2 && !e.target.closest('[data-ad-handle]')) return;
+    startY = e.touches[0].clientY;
+    pulling = true;
+    dy = 0;
+    dr.style.transition = '';
+  }, { passive: true });
+
+  dr.addEventListener('touchmove', (e) => {
+    if (!pulling || e.touches.length !== 1) return;
+    const delta = e.touches[0].clientY - startY;
+    if (delta <= 0) { dr.style.transform = ''; dy = 0; return; }
+    if (body && body.scrollTop > 2 && !e.target.closest('[data-ad-handle]')) { pulling = false; return; }
+    if (e.cancelable) e.preventDefault();
+    dy = delta;
+    dr.style.transform = `translate3d(0, ${Math.min(delta, window.innerHeight)}px, 0)`;
+  }, { passive: false });
+
+  const endDrag = () => {
+    if (!pulling) return;
+    pulling = false;
+    dr.style.transition = 'transform .26s cubic-bezier(.22, 1, .36, 1)';
+    if (dy > 90) {
+      haptic('tick');
+      launcherCloseAppsDrawer();
+    } else {
+      dr.style.transform = '';
+    }
+    dy = 0;
+  };
+  dr.addEventListener('touchend', endDrag, { passive: true });
+  dr.addEventListener('touchcancel', endDrag, { passive: true });
 }
 
 function renderTimeline(scheduled, calEvents, nowHHMM, isToday, S) {
@@ -638,6 +958,42 @@ function bindNlpBar(el, S, day) {
   inp.oninput = () => { spokenFlag = false; paintChips(); };
   el.querySelector('[data-nlp-dict]').onclick = () => openDictionarySheet(S);
 
+  let submitting = false;
+  const submitCurrentInput = async () => {
+    if (submitting) return;
+    const raw = inp.value.trim();
+    if (!raw) return;
+    submitting = true;
+    try {
+      const res = parseNow();
+      const title = res.title || raw;
+      const tagIds = [...(res.tags || [])];
+      for (const nt of res.newTags || []) tagIds.push(await personal.save('tag', { name: nt }));
+      const fields = {
+        title,
+        due: res.due || day,
+        time: res.time || undefined,
+        duration: res.duration || undefined,
+        kind: res.kind || 'normal',
+        priority: res.priority || 'P4',
+        projectId: res.projectId || undefined,
+        tags: tagIds.length ? tagIds : undefined,
+        recurrence: res.recurrence || undefined,
+      };
+      const id = await addTask(fields);
+      if (id) {
+        nlpDict = saveDictionary(learnFromTask(nlpDict, { ...fields, projectName: res.projectName }, { projects: S.project || [], tags: S.tag || [] }));
+        inp.value = '';
+        spokenFlag = false;
+        suppressed.clear();
+        chipsEl.hidden = true;
+        toast(`Adicionada: ${title}`, { single: true });
+      }
+    } finally {
+      submitting = false;
+    }
+  };
+
   micBtn.onclick = async () => {
     if (listeningVoice) {
       listeningVoice = false;
@@ -653,24 +1009,39 @@ function bindNlpBar(el, S, day) {
     if (isNative()) {
       const sp = plugin('LidaSpeech');
       if (sp) {
-        const subP = await sp.addListener('speechPartial', (e) => { if (e?.text) { inp.value = e.text; paintChips(); } });
-        const subR = await sp.addListener('speechResult', (e) => {
+        let subP = null; let subR = null; let subE = null; let subEnd = null;
+        const cleanup = () => {
+          subP?.remove?.(); subR?.remove?.(); subE?.remove?.(); subEnd?.remove?.();
+        };
+        subP = await sp.addListener('speechPartial', (e) => { if (e?.text) { inp.value = e.text; paintChips(); } });
+        subR = await sp.addListener('speechResult', async (e) => {
           listeningVoice = false;
           micBtn.classList.remove('listening');
-          if (e?.text) { inp.value = e.text; paintChips(); }
-          subP.remove(); subR.remove(); subE.remove();
+          cleanup();
+          if (e?.text) {
+            inp.value = e.text;
+            spokenFlag = true;
+            paintChips();
+            await submitCurrentInput();
+          }
         });
-        const subE = await sp.addListener('speechError', (e) => {
+        subE = await sp.addListener('speechError', (e) => {
           listeningVoice = false;
           micBtn.classList.remove('listening');
+          cleanup();
           toast(e?.message || 'Erro no reconhecimento de voz', { single: true });
-          subP.remove(); subR.remove(); subE.remove();
+        });
+        subEnd = await sp.addListener('speechEnd', () => {
+          if (listeningVoice) {
+            listeningVoice = false;
+            micBtn.classList.remove('listening');
+          }
         });
         const r = await call('LidaSpeech', 'startListening', { lang: 'pt-BR' });
         if (r && r.ok === false) {
           listeningVoice = false;
           micBtn.classList.remove('listening');
-          subP.remove(); subR.remove(); subE.remove();
+          cleanup();
           toast('Permissão de microfone necessária.', { single: true });
         }
         return;
@@ -691,39 +1062,18 @@ function bindNlpBar(el, S, day) {
       inp.value = txt;
       paintChips();
     };
-    rec.onend = () => { listeningVoice = false; micBtn.classList.remove('listening'); };
+    rec.onend = async () => {
+      listeningVoice = false;
+      micBtn.classList.remove('listening');
+      if (spokenFlag && inp.value.trim()) await submitCurrentInput();
+    };
     rec.onerror = () => { listeningVoice = false; micBtn.classList.remove('listening'); toast('Não foi possível ouvir.', { single: true }); };
     rec.start();
   };
 
   form.onsubmit = async (e) => {
     e.preventDefault();
-    const raw = inp.value.trim();
-    if (!raw) return;
-    const res = parseNow();
-    const title = res.title || raw;
-    const tagIds = [...(res.tags || [])];
-    for (const nt of res.newTags || []) tagIds.push(await personal.save('tag', { name: nt }));
-    const fields = {
-      title,
-      due: res.due || day,
-      time: res.time || undefined,
-      duration: res.duration || undefined,
-      kind: res.kind || 'normal',
-      priority: res.priority || 'P4',
-      projectId: res.projectId || undefined,
-      tags: tagIds.length ? tagIds : undefined,
-      recurrence: res.recurrence || undefined,
-    };
-    const id = await addTask(fields);
-    if (id) {
-      nlpDict = saveDictionary(learnFromTask(nlpDict, { ...fields, projectName: res.projectName }, { projects: S.project || [], tags: S.tag || [] }));
-      inp.value = '';
-      spokenFlag = false;
-      suppressed.clear();
-      chipsEl.hidden = true;
-      toast(`Adicionada: ${title}`, { single: true });
-    }
+    await submitCurrentInput();
   };
 }
 

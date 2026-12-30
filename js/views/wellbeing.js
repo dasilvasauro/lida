@@ -90,7 +90,6 @@ export const wellbeingView = {
         if (!isNative()) return toast('Disponível no APK Android.');
         const res = await previewDimming(8);
         if (!res?.accessibilityEnabled) return toast('Ative a permissão de Acessibilidade primeiro.');
-        if (!res?.overlayGranted) return toast('Ative "Sobrepor a outros apps" primeiro.');
         toast('Escurecimento de teste iniciado (8s).');
       };
       el.querySelectorAll('[data-perm]').forEach((b) => {

@@ -43,11 +43,12 @@ test('temas e fonte: Claríssimo, Escuríssimo e Nativa do celular', () => {
   assert.ok(Object.keys(WALLPAPER_PRESETS).length >= 5);
 });
 
-test('launcher-pages: ordenação e ocultação (sem ocultar hoje)', () => {
+test('launcher-pages: ordenação e ocultação (sem página apps e sem ocultar hoje)', () => {
   let cfg = defaultPagesConfig();
   assert.ok(ALL_PAGES.length >= 7);
-  cfg = movePage(cfg, 'apps', -1);
-  assert.equal(cfg.order[0], 'apps');
+  assert.equal(ALL_PAGES.some((p) => p.id === 'apps'), false);
+  cfg = movePage(cfg, 'toolkit', -1);
+  assert.equal(cfg.order[1], 'toolkit');
   cfg = togglePageHidden(cfg, 'hoje');
   assert.equal(cfg.hidden.includes('hoje'), false);
   cfg = togglePageHidden(cfg, 'loja');
@@ -137,6 +138,8 @@ test('rest: segurança independente (PIN 4–8, 3x3, senha longa e padrões)', a
   const defs = defaultRestPrefs();
   assert.equal(defs.biometric, true);
   assert.equal(defs.lockOnScreenWake, false);
+  assert.equal(defs.blurPhoto, false);
+  assert.equal(defs.doubleTapRest, true);
 
   assert.equal(validateRestSecret('pin', '12').ok, false);
   assert.equal(validateRestSecret('pin', '12345678').ok, true);

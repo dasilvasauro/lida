@@ -5,8 +5,12 @@ import android.app.usage.UsageStats;
 import android.app.usage.UsageStatsManager;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
 import android.graphics.PixelFormat;
+import android.graphics.RadialGradient;
+import android.graphics.Shader;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -29,10 +33,10 @@ import org.json.JSONObject;
 
 /**
  * Serviço de Acessibilidade do Lida Launcher:
+ * - Usa TYPE_ACCESSIBILITY_OVERLAY (confiável no Android 12+, nunca bloqueia toques!)
+ * - Desenha uma vinheta radial suave (60 FPS) fechando das bordas para o centro
  * - Ignora teclado Samsung / SystemUI / Edge para nunca resetar sessões nem sumir o escurecimento
  * - Tolerância de 15s contra sair por 1s e voltar ao app
- * - Avalia janelas de horário bloqueado (schedules)
- * - Aplica overlay preto suave crescente e modo preview ao vivo
  */
 public class WellbeingAccessibilityService extends AccessibilityService {
 
@@ -50,16 +54,87 @@ public class WellbeingAccessibilityService extends AccessibilityService {
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private String currentPkg = "";
-    private View dimOverlay;
+    private VignetteOverlayView dimOverlay;
     private WindowManager wm;
 
     private final Runnable tickRunnable = new Runnable() {
         @Override
         public void run() {
             evaluateForeground();
-            handler.postDelayed(this, 500L);
+            handler.postDelayed(this, 250L);
         }
     };
+
+    private static final class VignetteOverlayView extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private float targetProgress = 0f;
+        private float currentProgress = 0f;
+        private int lastW = -1;
+        private int lastH = -1;
+        private int lastStep = -1;
+
+        VignetteOverlayView(Context ctx) {
+            super(ctx);
+            setClickable(false);
+            setFocusable(false);
+            setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        }
+
+        void setTargetProgress(float p) {
+            float clamped = Math.max(0f, Math.min(1f, p));
+            if (Math.abs(clamped - targetProgress) > 0.001f) {
+                targetProgress = clamped;
+                postInvalidateOnAnimation();
+            }
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            int w = getWidth();
+            int h = getHeight();
+            if (w <= 0 || h <= 0) return;
+
+            float delta = targetProgress - currentProgress;
+            boolean animating = Math.abs(delta) > 0.002f;
+            if (animating) {
+                float step = delta * 0.16f;
+                if (Math.abs(step) < 0.002f) step = Math.copySign(0.002f, delta);
+                currentProgress = Math.max(0f, Math.min(1f, currentProgress + step));
+            } else {
+                currentProgress = targetProgress;
+            }
+
+            int pStep = Math.round(currentProgress * 200f);
+            if (w != lastW || h != lastH || pStep != lastStep) {
+                lastW = w;
+                lastH = h;
+                lastStep = pStep;
+                float p = currentProgress;
+                float edgeAlpha = Math.min(0.95f, p * 1.15f);
+                float midAlpha = Math.min(0.90f, Math.max(0f, (p - 0.14f) / 0.86f) * 0.92f);
+                float centerAlpha = Math.max(0f, (p - 0.35f) / 0.65f) * 0.86f;
+                int eA = Math.round(edgeAlpha * 255f);
+                int mA = Math.round(midAlpha * 255f);
+                int cA = Math.round(centerAlpha * 255f);
+                float radius = Math.max(1f, Math.max(w, h) * (0.95f - 0.38f * p));
+                paint.setShader(new RadialGradient(
+                        w * 0.5f,
+                        h * 0.48f,
+                        radius,
+                        new int[]{
+                                Color.argb(cA, 0, 0, 0),
+                                Color.argb(mA, 0, 0, 0),
+                                Color.argb(eA, 0, 0, 0)
+                        },
+                        new float[]{0f, 0.58f, 1f},
+                        Shader.TileMode.CLAMP
+                ));
+            }
+
+            canvas.drawRect(0, 0, w, h, paint);
+            if (animating) postInvalidateOnAnimation();
+        }
+    }
 
     @Override
     public void onServiceConnected() {
@@ -141,7 +216,7 @@ public class WellbeingAccessibilityService extends AccessibilityService {
                 removeDimOverlay();
             } else {
                 float p = Math.min(1f, Math.max(0f, (float) elapsed / (float) previewDurationMs));
-                showOrUpdateDimOverlay(p * WellbeingLogic.MAX_DIM_ALPHA);
+                showOrUpdateDimOverlay(p);
                 return;
             }
         }
@@ -172,7 +247,8 @@ public class WellbeingAccessibilityService extends AccessibilityService {
             removeDimOverlay();
             performGlobalAction(GLOBAL_ACTION_HOME);
         } else if (WellbeingLogic.DimResult.DIMMING.equals(res.state)) {
-            showOrUpdateDimOverlay(res.alpha);
+            float p = Math.min(1f, Math.max(0f, res.alpha / WellbeingLogic.MAX_DIM_ALPHA));
+            showOrUpdateDimOverlay(p);
         } else {
             removeDimOverlay();
         }
@@ -221,33 +297,58 @@ public class WellbeingAccessibilityService extends AccessibilityService {
         return out;
     }
 
-    private void showOrUpdateDimOverlay(float alpha) {
-        if (!FocusService.canOverlay(this) || wm == null) return;
-        int alphaInt = Math.max(0, Math.min(255, Math.round(alpha * 255f)));
-        int color = Color.argb(alphaInt, 0, 0, 0);
+    private void showOrUpdateDimOverlay(float progress) {
+        if (wm == null) return;
         if (dimOverlay == null) {
-            dimOverlay = new View(this);
-            dimOverlay.setBackgroundColor(color);
-            int type = Build.VERSION.SDK_INT >= 26
-                    ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-                    : WindowManager.LayoutParams.TYPE_PHONE;
+            VignetteOverlayView v = new VignetteOverlayView(this);
+            int flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                    | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                    | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                    | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                    | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS;
             WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
                     WindowManager.LayoutParams.MATCH_PARENT,
                     WindowManager.LayoutParams.MATCH_PARENT,
-                    type,
-                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                            | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-                            | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-                            | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                    WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                    flags,
                     PixelFormat.TRANSLUCENT);
             lp.gravity = Gravity.TOP | Gravity.START;
-            try {
-                wm.addView(dimOverlay, lp);
-            } catch (Exception e) {
-                dimOverlay = null;
+            if (Build.VERSION.SDK_INT >= 28) {
+                lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
             }
-        } else {
-            dimOverlay.setBackgroundColor(color);
+            try {
+                wm.addView(v, lp);
+                dimOverlay = v;
+            } catch (Exception e) {
+                // Fallback seguro caso TYPE_ACCESSIBILITY_OVERLAY falhe: abaixo do limite 0.8f do Android 12
+                if (FocusService.canOverlay(this)) {
+                    try {
+                        int type = Build.VERSION.SDK_INT >= 26
+                                ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                                : WindowManager.LayoutParams.TYPE_PHONE;
+                        WindowManager.LayoutParams fb = new WindowManager.LayoutParams(
+                                WindowManager.LayoutParams.MATCH_PARENT,
+                                WindowManager.LayoutParams.MATCH_PARENT,
+                                type,
+                                flags,
+                                PixelFormat.TRANSLUCENT);
+                        fb.gravity = Gravity.TOP | Gravity.START;
+                        fb.alpha = 0.78f;
+                        if (Build.VERSION.SDK_INT >= 28) {
+                            fb.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                        }
+                        wm.addView(v, fb);
+                        dimOverlay = v;
+                    } catch (Exception ignored) {
+                        dimOverlay = null;
+                    }
+                } else {
+                    dimOverlay = null;
+                }
+            }
+        }
+        if (dimOverlay != null) {
+            dimOverlay.setTargetProgress(progress);
         }
     }
 

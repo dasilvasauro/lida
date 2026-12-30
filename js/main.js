@@ -31,7 +31,7 @@ import { grantPastTitles, itemsGiftText } from './core/game.js';
 import { app, personal, P, setPref } from './state.js';
 import { applyAppearance, storedAppearance, applyGlassPrefs, storedGlassPrefs, FONTS, THEMES } from './ui/theme.js';
 import { isLauncher } from './flavor.js';
-import { mountLauncherShell, launcherGoTo, launcherOpenOverlay, closeOverlay, launcherHasOverlay, rerenderLauncherDynamic } from './views/launcher.js';
+import { mountLauncherShell, launcherGoTo, launcherOpenOverlay, closeOverlay, launcherHasOverlay, launcherOpenAppsDrawer, launcherCloseAppsDrawer, launcherHasAppsDrawer, rerenderLauncherDynamic } from './views/launcher.js';
 import { isRestOpen } from './views/rest.js';
 import { icon, initTips, toast, sheet, banner, morph, newTag } from './ui/ui.js';
 import { initPickers } from './ui/pickers.js';
@@ -107,16 +107,37 @@ matchMedia('(prefers-color-scheme: light)').addEventListener?.('change', () => {
   if (storedAppearance().theme === 'sistema') appearance();
 });
 
+let lastLoadedFontKey = '';
+async function syncNativeSystemFont() {
+  if (!isLauncher() || !isNative()) return;
+  try {
+    const f = await call('LidaLauncher', 'getSystemFont');
+    if (f?.base64) {
+      const key = `${f.name || 'sys'}:${f.base64.length}`;
+      if (key !== lastLoadedFontKey) {
+        lastLoadedFontKey = key;
+        const mime = f.mime || 'font/ttf';
+        let st = document.getElementById('lida-device-font');
+        if (!st) {
+          st = document.createElement('style');
+          st.id = 'lida-device-font';
+          document.head.appendChild(st);
+        }
+        st.textContent = `@font-face { font-family: 'LidaDeviceFont'; src: url('data:${mime};base64,${f.base64}'); font-display: swap; }`;
+      }
+      document.documentElement.style.setProperty('--device-font', "'LidaDeviceFont'");
+    } else if (f?.family) {
+      document.documentElement.style.setProperty('--device-font', `'${String(f.family).replace(/['\\]/g, '')}'`);
+    }
+  } catch { /* fallback CSS */ }
+}
+
 async function boot() {
   // Idioma: o dicionário entra antes de qualquer tela (o tradutor reescreve o que aparecer).
   await loadDict();
   startDomTranslation();
   document.documentElement.classList.toggle('is-native', isNative()); // antes da aparência (tamanho padrão)
-  if (isLauncher() && isNative()) {
-    call('LidaLauncher', 'getSystemFont').then((f) => {
-      if (f?.family) document.documentElement.style.setProperty('--device-font', `'${String(f.family).replace(/['\\]/g, '')}'`);
-    }).catch(() => {});
-  }
+  syncNativeSystemFont();
   appearance();
   initTips();
   initHelp();
@@ -410,10 +431,18 @@ function route() {
       if (target) planView.render(target);
       return;
     }
-    const pageIds = ['widgets', 'apps', 'hoje', 'toolkit', 'planejar', 'habitos', 'loja', 'hub', 'eu'];
+    if (h === 'apps') {
+      current = 'apps';
+      closeOverlay();
+      launcherOpenAppsDrawer();
+      document.title = 'Apps · Lida Launcher';
+      return;
+    }
+    const pageIds = ['widgets', 'hoje', 'toolkit', 'planejar', 'habitos', 'loja', 'hub', 'eu'];
     const targetPage = pageIds.includes(h) ? h : 'hoje';
     current = targetPage;
     closeOverlay();
+    launcherCloseAppsDrawer();
     launcherGoTo(targetPage);
     document.title = 'Lida Launcher';
     return;
@@ -726,8 +755,11 @@ function start() {
   initAlarms();
   if (!isLauncher() && app.firstRun && !tourSeen()) setTimeout(() => startTour(app.nav), 700);
   else if (!isLauncher()) nudgeRecovery();
-  // Ao voltar para o app (ex.: depois de trocar o tema do sistema), reaplica as cores das barras.
-  plugin('App')?.addListener?.('resume', () => appearance());
+  // Ao voltar para o app (ex.: depois de trocar o tema ou fonte do sistema), reaplica.
+  plugin('App')?.addListener?.('resume', () => {
+    appearance();
+    if (isLauncher()) syncNativeSystemFont();
+  });
   runDay();
 
   // Virada do dia com o app aberto: fecha o dia anterior, redesenha e reagenda.
@@ -849,6 +881,12 @@ function nativeBack() {
     if (open) return document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     if (isLauncher()) {
       if (isRestOpen()) return;
+      if (launcherHasAppsDrawer()) {
+        launcherCloseAppsDrawer();
+        history.replaceState(null, '', '#hoje');
+        current = 'hoje';
+        return;
+      }
       if (launcherHasOverlay()) {
         if (current === 'ajustes' && settingsView.cat) {
           history.replaceState(null, '', '#ajustes');

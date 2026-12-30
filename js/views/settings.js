@@ -575,6 +575,8 @@ function launcherSettingsHtml(gp, rp) {
       <label class="set-row">${icon('fingerprint')}<span class="grow">Desbloquear com digital<small>Usa a biometria do aparelho quando disponível</small></span>${toggle('rs-bio', rp.biometric !== false, 'Desbloquear com digital')}</label>
       <div class="set-row"><span class="grow">Entrar por inatividade<small>Abre a Tela de Descanso após ficar parado no Launcher</small></span><select data-rs-auto aria-label="Tempo para entrar por inatividade">${[[0, 'Nunca'], [1, '1 min'], [2, '2 min'], [5, '5 min'], [10, '10 min']].map(([v, l]) => `<option value="${v}"${Number(rp.autoEnterMin || 0) === v ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
       <label class="set-row">${icon('shieldLock')}<span class="grow">Usar como tela de bloqueio<small>Ao religar a tela, pede a senha da Tela de Descanso (para quem desativou o bloqueio padrão do Android)</small></span>${toggle('rs-wake', !!rp.lockOnScreenWake, 'Usar como tela de bloqueio')}</label>
+      <label class="set-row">${icon('palette')}<span class="grow">Desfocar foto na Tela de Descanso<small>Por padrão a foto aparece nítida, sem desfoque</small></span>${toggle('rs-blur', !!rp.blurPhoto, 'Desfocar foto na Tela de Descanso')}</label>
+      <label class="set-row">${icon('moon')}<span class="grow">Duplo toque na tela inicial<small>Além de puxar a tela para baixo no topo, dois toques em área vazia abrem o Descanso</small></span>${toggle('rs-dtap', rp.doubleTapRest !== false, 'Duplo toque na tela inicial')}</label>
       <button type="button" class="set-row" data-rs-open>${icon('moon')}<span class="grow">Abrir Tela de Descanso agora<small>Teste o visual, o escurecimento e o bloqueio</small></span>${icon('right', 'sm')}</button>
     </div></section>
 
@@ -640,6 +642,8 @@ function bindLauncherSettings(el, cat, rerender) {
   el.querySelector('[data-rs-bio]')?.addEventListener('change', (e) => saveRestPrefs({ biometric: e.target.checked }));
   el.querySelector('[data-rs-auto]')?.addEventListener('change', (e) => saveRestPrefs({ autoEnterMin: Number(e.target.value) }));
   el.querySelector('[data-rs-wake]')?.addEventListener('change', (e) => saveRestPrefs({ lockOnScreenWake: e.target.checked }));
+  el.querySelector('[data-rs-blur]')?.addEventListener('change', (e) => saveRestPrefs({ blurPhoto: e.target.checked }));
+  el.querySelector('[data-rs-dtap]')?.addEventListener('change', (e) => saveRestPrefs({ doubleTapRest: e.target.checked }));
   el.querySelector('[data-rs-cfg]')?.addEventListener('click', () => openRestLockSheet(rerender));
   el.querySelector('[data-rs-open]')?.addEventListener('click', () => app.actions.openRestScreen?.());
   el.querySelector('[data-vz-dict]')?.addEventListener('click', () => app.actions.openDictionary?.());

@@ -3,7 +3,6 @@ const KEY = 'lida.launcher.pages.v1';
 
 export const ALL_PAGES = [
   { id: 'widgets', label: 'Widgets', ic: 'widgets', required: false },
-  { id: 'apps', label: 'Apps', ic: 'apps', required: false },
   { id: 'hoje', label: 'Início', ic: 'home', required: true },
   { id: 'toolkit', label: 'Toolkit', ic: 'toolkit', required: false },
   { id: 'planejar', label: 'Planejar', ic: 'upcoming', required: false },

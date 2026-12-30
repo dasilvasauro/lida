@@ -172,7 +172,10 @@ function bindApps(el, cfg, ruleMap, updateCfg) {
   });
   el.querySelector('[data-add-app]')?.addEventListener('click', () => openAddAppSheet(cfg, updateCfg));
   el.querySelector('[data-add-app-cta]')?.addEventListener('click', () => openAddAppSheet(cfg, updateCfg));
-  el.querySelector('[data-open-wellbeing]')?.addEventListener('click', () => { location.hash = 'ajustes-bemestar'; });
+  el.querySelector('[data-open-wellbeing]')?.addEventListener('click', () => {
+    window.dispatchEvent(new CustomEvent('lida:close-apps'));
+    location.hash = 'ajustes-bemestar';
+  });
 
   el.querySelectorAll('[data-pkg]').forEach((btn) => {
     const pkg = btn.dataset.pkg;
@@ -197,6 +200,8 @@ async function tryLaunch(pkg, name) {
     if (res.reason === 'blocked') {
       toast(`${name} está bloqueado agora${res.cooldownLeftSec ? ` (${formatDuration(res.cooldownLeftSec)})` : ''}.`);
     } else toast(`Não foi possível abrir ${name}.`);
+  } else {
+    window.dispatchEvent(new CustomEvent('lida:close-apps'));
   }
 }
 
