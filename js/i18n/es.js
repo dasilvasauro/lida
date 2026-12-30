@@ -2161,6 +2161,7 @@ export default {
   "StandBy · Solar": "StandBy · Solar",
   "StandBy · Duo": "StandBy · Duo",
   'Ativar pelo botão Power': 'Activar con el botón de encendido',
+  'Abre a Tela de Descanso normal já bloqueada ao apertar Power': 'Abre la Pantalla de Descanso normal ya bloqueada al pulsar Encendido',
   'Substitui a tela de bloqueio; na One UI, desative "Bloquear instantaneamente com tecla Lateral" para manter a digital': 'Reemplaza la pantalla de bloqueo; en One UI, desactiva "Bloquear al instante con tecla Lateral" para mantener la huella',
   'Desativado (padrão Android)': 'Desactivado (predeterminado Android)',
   'Ao religar a tela': 'Al encender la pantalla',

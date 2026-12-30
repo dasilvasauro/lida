@@ -17,12 +17,17 @@ public class MainActivity extends BridgeActivity {
 
     private static volatile MainActivity liveInstance = null;
     private static volatile boolean externalAppLaunched = false;
+    private static volatile boolean launcherResumed = false;
 
     private BroadcastReceiver screenOffReceiver;
     private boolean wasStoppedWhileInteractive = false;
 
     public static MainActivity getLiveInstance() {
         return liveInstance;
+    }
+
+    public static boolean isLauncherResumed() {
+        return launcherResumed;
     }
 
     public static void markExternalAppLaunch() {
@@ -44,13 +49,12 @@ public class MainActivity extends BridgeActivity {
 
     private boolean handlePowerRestIntent(Intent intent) {
         if (intent == null || !intent.getBooleanExtra("fromPowerRest", false)) return false;
-        boolean immediate = intent.getBooleanExtra("powerRestImmediate", false);
         intent.removeExtra("fromPowerRest");
         intent.removeExtra("powerRestImmediate");
         LidaRestPlugin.setShowWhenLockedCompat(this, true);
         if (bridge != null && bridge.getWebView() != null) {
-            final String js = "window.dispatchEvent(new CustomEvent('lida:power-rest',{detail:{immediate:" + immediate + "}}));";
-            bridge.getWebView().post(() -> bridge.getWebView().evaluateJavascript(js, null));
+            bridge.getWebView().post(() -> bridge.getWebView().evaluateJavascript(
+                    "window.dispatchEvent(new CustomEvent('lida:power-rest'));", null));
         }
         return true;
     }
@@ -72,12 +76,10 @@ public class MainActivity extends BridgeActivity {
         super.onCreate(savedInstanceState);
 
         if (isLauncherFlavor()) {
-            // Garante barras de sistema e superfícies nativas pretas/transparentes (nunca cinza #303030) desde o primeiro quadro
             View wv = bridge != null ? bridge.getWebView() : null;
             LidaRestPlugin.paintSystemBarSurfaces(this, wv, "#000000", false, false);
 
-            // Remove barras de rolagem nativas da WebView e mantém o processo renderizador quente em memória
-            // (evita a tela preta de ~2s ao voltar de outro aplicativo para a Tela Inicial!)
+            // Mantém o processo renderizador quente em memória (evita tela preta de ~2s ao voltar para a Home)
             if (wv != null) {
                 wv.setHorizontalScrollBarEnabled(false);
                 wv.setVerticalScrollBarEnabled(false);
@@ -122,6 +124,10 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onPause() {
+        launcherResumed = false;
+        if (isLauncherFlavor()) {
+            WellbeingAccessibilityService.onLauncherVisibilityChanged(false);
+        }
         super.onPause();
         // Enquanto a tela estiver ligada e o usuário estiver em outro app, mantém o compositor GPU
         // do WebView ativo para que voltar ao Launcher seja instantâneo (0ms, zero tela preta!).
@@ -143,14 +149,18 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onResume() {
         super.onResume();
-        if (isLauncherFlavor() && (externalAppLaunched || wasStoppedWhileInteractive)) {
-            externalAppLaunched = false;
-            wasStoppedWhileInteractive = false;
-            if (!LidaRestPlugin.isNativeRestOpen()) {
-                overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
-                if (bridge != null && bridge.getWebView() != null) {
-                    bridge.getWebView().post(() ->
-                            bridge.getWebView().evaluateJavascript("window.dispatchEvent(new CustomEvent('lida:return-from-app'));", null));
+        launcherResumed = true;
+        if (isLauncherFlavor()) {
+            WellbeingAccessibilityService.onLauncherVisibilityChanged(true);
+            if (externalAppLaunched || wasStoppedWhileInteractive) {
+                externalAppLaunched = false;
+                wasStoppedWhileInteractive = false;
+                if (!LidaRestPlugin.isNativeRestOpen()) {
+                    overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
+                    if (bridge != null && bridge.getWebView() != null) {
+                        bridge.getWebView().post(() ->
+                                bridge.getWebView().evaluateJavascript("window.dispatchEvent(new CustomEvent('lida:return-from-app'));", null));
+                    }
                 }
             }
         }
@@ -158,7 +168,6 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onTrimMemory(int level) {
-        // Impede o Android/One UI de descartar as texturas GPU da tela inicial ao trocar para outro app
         if (isLauncherFlavor() && level <= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
             return;
         }
@@ -192,7 +201,10 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onDestroy() {
-        if (liveInstance == this) liveInstance = null;
+        if (liveInstance == this) {
+            liveInstance = null;
+            launcherResumed = false;
+        }
         if (screenOffReceiver != null) {
             try {
                 unregisterReceiver(screenOffReceiver);

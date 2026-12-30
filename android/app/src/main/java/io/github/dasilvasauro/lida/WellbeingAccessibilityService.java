@@ -359,7 +359,21 @@ public class WellbeingAccessibilityService extends AccessibilityService {
         }
     }
 
+    public static void onLauncherVisibilityChanged(boolean inLauncher) {
+        if (instance == null) return;
+        if (inLauncher) {
+            instance.currentPkg = instance.getPackageName();
+            instance.handler.post(() -> {
+                instance.removeDimOverlay();
+                instance.removeBlockOverlay();
+                if (instance.island != null) instance.island.hideImmediately();
+            });
+        }
+    }
+
     public static void pushIslandNotification(String key, String kind, String title, String body, String actionType, String taskId) {
+        // Nunca exibe a Dynamic Island por cima do Lida Launcher ou da Tela de Descanso
+        if (MainActivity.isLauncherResumed() || LidaRestPlugin.isNativeRestOpen()) return;
         if (instance != null && instance.island != null) {
             instance.island.pushNotification(key, kind, title, body, actionType, taskId);
         }
@@ -371,6 +385,17 @@ public class WellbeingAccessibilityService extends AccessibilityService {
 
     private void evaluateForeground() {
         long now = System.currentTimeMillis();
+
+        // A Dynamic Island nunca deve aparecer no Lida Launcher ou na Tela de Descanso
+        if (MainActivity.isLauncherResumed()
+                || LidaRestPlugin.isNativeRestOpen()
+                || currentPkg.isEmpty()
+                || currentPkg.equals(getPackageName())) {
+            removeDimOverlay();
+            removeBlockOverlay();
+            if (island != null) island.hideImmediately();
+            return;
+        }
 
         // Verifica tarefas agendadas que chegaram na hora para a Ilha de Controle de Tempo
         if (island != null) {
@@ -392,13 +417,6 @@ public class WellbeingAccessibilityService extends AccessibilityService {
                 showOrUpdateDimOverlay(p);
                 return;
             }
-        }
-
-        if (currentPkg.isEmpty() || currentPkg.equals(getPackageName())) {
-            removeDimOverlay();
-            removeBlockOverlay();
-            if (island != null) island.update(null, false);
-            return;
         }
 
         long coolUntil = getCooldownUntil(this, currentPkg);

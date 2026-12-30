@@ -143,7 +143,7 @@ test('rest: estilos de relógio, hora escrita em PT e segurança independente', 
   const defs = defaultRestPrefs();
   assert.equal(defs.biometric, true);
   assert.equal(defs.lockOnScreenWake, false);
-  assert.equal(defs.powerRestMode, 'off');
+  assert.equal(defs.powerRestEnabled, false);
   assert.equal(defs.blurPhoto, false);
   assert.equal(defs.doubleTapRest, true);
   assert.equal(defs.clockStyle, 'digital');
@@ -178,10 +178,12 @@ test('rest: estilos de relógio, hora escrita em PT e segurança independente', 
   assert.equal(await verifyRestSecret(pwdPrefs, 'minha frase secreta!'), true);
   assert.equal(await verifyRestSecret(pwdPrefs, 'errada'), false);
 
-  // Migração legada: lockOnScreenWake=true sem powerRestMode vira 'wake'
-  localStorage.setItem('lida.rest.prefs.v1', JSON.stringify({ lockOnScreenWake: true }));
+  // Migração legada: lockOnScreenWake=true ou powerRestMode ativo vira powerRestEnabled=true
   const { loadRestPrefs } = await import('../js/core/rest.js');
-  assert.equal(loadRestPrefs().powerRestMode, 'wake');
+  localStorage.setItem('lida.rest.prefs.v1', JSON.stringify({ lockOnScreenWake: true }));
+  assert.equal(loadRestPrefs().powerRestEnabled, true);
+  localStorage.setItem('lida.rest.prefs.v1', JSON.stringify({ powerRestMode: 'immediate' }));
+  assert.equal(loadRestPrefs().powerRestEnabled, true);
 });
 
 test('importação dinâmica de settings e launcher sem erro TDZ circular', async () => {

@@ -1058,6 +1058,24 @@ public final class TimeControlIslandController {
         if (widthAnim != null) { widthAnim.cancel(); widthAnim = null; }
     }
 
+    /** Esconde instantaneamente sem animação (usado sempre que o Lida Launcher ou a Tela de Descanso estão ativos). */
+    public void hideImmediately() {
+        cancelAnimations();
+        mode = MODE_HIDDEN;
+        heroItem = null;
+        heroCollapseAtMs = 0L;
+        latestItems = new ArrayList<>();
+        if (stageRoot != null) {
+            stageRoot.setVisibility(View.GONE);
+            if (islandShell != null) {
+                islandShell.setAlpha(0f);
+                islandShell.setScaleX(1f);
+                islandShell.setScaleY(1f);
+            }
+            parkHiddenWindow();
+        }
+    }
+
     public void detach() {
         cancelAnimations();
         if (!attached || wm == null || stageRoot == null) return;

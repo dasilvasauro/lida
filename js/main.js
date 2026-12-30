@@ -33,7 +33,6 @@ import { applyAppearance, storedAppearance, applyGlassPrefs, storedGlassPrefs, F
 import { isLauncher } from './flavor.js';
 import { mountLauncherShell, launcherGoTo, launcherOpenOverlay, closeOverlay, launcherHasOverlay, launcherOpenAppsDrawer, launcherCloseAppsDrawer, launcherHasAppsDrawer, rerenderLauncherDynamic } from './views/launcher.js';
 import { isRestOpen } from './views/rest.js';
-import { loadTimeControlPrefs, pushIslandNotification } from './core/wellbeing.js';
 import { icon, initTips, toast, sheet, banner, morph, newTag } from './ui/ui.js';
 import { initPickers } from './ui/pickers.js';
 import { isNative, plugin, call } from './native.js';
@@ -841,20 +840,8 @@ async function onNotifyAction(action, extra = {}) {
   }
 }
 
-// Lembrete que chegou com o Lida aberto: aviso no topo (ou na Ilha "Controle de Tempo" no Launcher).
+// Lembrete que chegou com o Lida aberto: aviso no topo (a Dynamic Island só é usada por cima de outros apps).
 function onInApp(w) {
-  if (isLauncher() && isNative() && loadTimeControlPrefs().enabled && loadTimeControlPrefs().useAsNotificationChannel) {
-    const kind = w.actions === 'WATER' ? 'water' : w.route === 'habitos' ? 'habit' : w.actions === 'TASK' ? 'task' : 'focus';
-    pushIslandNotification({
-      key: `notif:${kind}:${w.extra?.taskId || w.title}`,
-      kind,
-      title: w.title || 'Lida',
-      body: w.body || '',
-      actions: w.actions || '',
-      taskId: w.extra?.taskId || '',
-    }).catch(() => {});
-    return;
-  }
   const go = w.route ? () => (location.hash = w.route) : undefined;
   const ic = w.actions === 'WATER' ? 'water' : w.route === 'habitos' ? 'habit' : w.actions === 'TASK' ? 'check' : 'bell';
   const actions =

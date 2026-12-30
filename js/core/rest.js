@@ -33,8 +33,8 @@ export function defaultRestPrefs() {
     salt: '',
     autoEnterMin: 0, // 0 = só manual; >0 = entra após inatividade no launcher
     biometric: true, // desbloqueio opcional com digital (quando disponível no aparelho)
-    lockOnScreenWake: false, // legado (migrado para powerRestMode)
-    powerRestMode: 'off', // 'off' | 'wake' | 'immediate'
+    lockOnScreenWake: false, // legado (migrado para powerRestEnabled)
+    powerRestEnabled: false, // ativar Tela de Descanso normal já bloqueada pelo botão Power
     blurPhoto: false, // por padrão a foto da Tela de Descanso aparece nítida, sem desfoque
     doubleTapRest: true, // dois toques em área vazia da tela inicial abrem o Descanso
     clockStyle: 'digital', // estilo do relógio
@@ -93,7 +93,9 @@ export function loadRestPrefs() {
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) || '{}');
     const merged = { ...defaultRestPrefs(), ...raw };
-    if (!raw.powerRestMode && raw.lockOnScreenWake === true) merged.powerRestMode = 'wake';
+    if (raw.powerRestEnabled === undefined && (raw.powerRestMode === 'immediate' || raw.powerRestMode === 'wake' || raw.lockOnScreenWake === true)) {
+      merged.powerRestEnabled = true;
+    }
     return merged;
   } catch {
     return defaultRestPrefs();
@@ -102,7 +104,7 @@ export function loadRestPrefs() {
 
 export function syncRestNativeConfig(prefs = loadRestPrefs()) {
   if (!isNative()) return Promise.resolve();
-  return call('LidaRest', 'syncRestConfig', { powerRestMode: prefs.powerRestMode || 'off' }).catch(() => {});
+  return call('LidaRest', 'syncRestConfig', { powerRestEnabled: !!prefs.powerRestEnabled }).catch(() => {});
 }
 
 export function saveRestPrefs(patch) {

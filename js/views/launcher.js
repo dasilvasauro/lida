@@ -558,20 +558,19 @@ export function mountLauncherShell() {
     window.addEventListener('lida:close-apps', () => launcherCloseAppsDrawer());
     window.addEventListener('lida:rest-changed', syncWidgets);
     window.addEventListener('lida:rest-exit-zoom', () => playLauncherTransition('anim-rest-zoom', 250));
-    window.addEventListener('lida:power-rest', (e) => {
+    window.addEventListener('lida:power-rest', () => {
       const nowMs = Date.now();
       if (nowMs - lastPowerEventAt < 450) return;
       lastPowerEventAt = nowMs;
       const rp = loadRestPrefs();
-      if ((rp.powerRestMode && rp.powerRestMode !== 'off') || rp.lockOnScreenWake) {
-        openRestScreen({ startLocked: hasRestLockConfigured(rp), startAod: !!e.detail?.immediate });
+      if (rp.powerRestEnabled) {
+        openRestScreen({ startLocked: true, forceLock: true, instant: true });
       }
     });
     window.addEventListener('lida:system-screen-on', () => {
       const rp = loadRestPrefs();
-      const useWake = (rp.powerRestMode && rp.powerRestMode !== 'off') || rp.lockOnScreenWake;
-      if (useWake && hasRestLockConfigured(rp) && !isRestOpen()) {
-        openRestScreen({ startLocked: true });
+      if (rp.powerRestEnabled && !isRestOpen()) {
+        openRestScreen({ startLocked: true, forceLock: true, instant: true });
       }
     });
     window.addEventListener('resize', () => {

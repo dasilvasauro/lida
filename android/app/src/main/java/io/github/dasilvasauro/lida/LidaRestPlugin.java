@@ -17,6 +17,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.ViewParent;
 import android.view.Window;
 import android.view.WindowManager;
@@ -39,17 +40,20 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Controle nativo da Tela de Descanso:
- * - Fullscreen imersivo automático (oculta status bar e nav bar e restaura cor preta/transparente sem cinza!)
- * - Modo Cafeína + Always-On com brilho manual, do sistema (auto-brilho Android) ou sensor de luminosidade
- * - Biometria (digital) com blur nativo (RenderEffect no Android 12+ / Galaxy S10e) atrás do pop-up
- * - Modo opcional de ativar a Tela de Descanso pelo botão Power (substituindo a tela de bloqueio padrão)
+ * - Fullscreen imersivo automático (sem barra de status cinza!)
+ * - Modo Cafeína + Always-On (apenas após dimAfterSec) com brilho manual, do sistema ou sensor de luz
+ * - Biometria/desbloqueio unificado (usa requestDismissKeyguard quando o Keyguard está ativo para
+ *   nunca puxar a tela de bloqueio do sistema uma segunda vez!) com blur nativo no Android 12+
+ * - Botão Power opcional: abre sempre a Tela de Descanso normal já bloqueada (sem piscar a Home),
+ *   com cortina preta até o primeiro quadro ficar pronto; 2º clique apaga a tela para o bolso.
  */
 @CapacitorPlugin(name = "LidaRest")
 public class LidaRestPlugin extends Plugin {
 
     private static final String REST_PREFS = "lida_rest_native";
-    private static final String KEY_POWER_MODE = "power_rest_mode"; // off | wake | immediate
+    private static final String KEY_POWER_ENABLED = "power_rest_enabled";
 
+    private static final Handler mainHandler = new Handler(Looper.getMainLooper());
     private static SensorManager sensorManager;
     private static SensorEventListener lightListener;
     private static float smoothedBrightness = -1f;
@@ -58,6 +62,8 @@ public class LidaRestPlugin extends Plugin {
     private static Boolean lastDarkIcons = null;
     private static volatile boolean nativeRestOpen = false;
     private static volatile long lastScreenOffHandledMs = 0L;
+    private static View powerCurtain = null;
+    private static Runnable pendingWakeRunnable = null;
 
     public static boolean isNativeRestOpen() {
         return nativeRestOpen;
@@ -65,10 +71,27 @@ public class LidaRestPlugin extends Plugin {
 
     @PluginMethod
     public void syncRestConfig(PluginCall call) {
-        String mode = call.getString("powerRestMode", "off");
-        if (!"wake".equals(mode) && !"immediate".equals(mode)) mode = "off";
+        boolean enabled;
+        if (call.hasOption("powerRestEnabled")) {
+            enabled = call.getBoolean("powerRestEnabled", false);
+        } else {
+            String legacy = call.getString("powerRestMode", "off");
+            enabled = !"off".equals(legacy);
+        }
         getContext().getSharedPreferences(REST_PREFS, Context.MODE_PRIVATE)
-                .edit().putString(KEY_POWER_MODE, mode).apply();
+                .edit().putBoolean(KEY_POWER_ENABLED, enabled).apply();
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void notifyRestReady(PluginCall call) {
+        if (pendingWakeRunnable != null) {
+            mainHandler.removeCallbacks(pendingWakeRunnable);
+            pendingWakeRunnable = null;
+        }
+        Context appCtx = getContext().getApplicationContext();
+        Activity act = getActivity();
+        mainHandler.post(() -> revealFromPowerCurtain(appCtx, act));
         call.resolve();
     }
 
@@ -148,6 +171,128 @@ public class LidaRestPlugin extends Plugin {
         } catch (Exception ignored) {}
     }
 
+    private static void showPowerCurtain(Activity act) {
+        if (act == null) return;
+        try {
+            ViewGroup content = act.findViewById(android.R.id.content);
+            if (content == null) return;
+            if (powerCurtain == null || powerCurtain.getParent() != content) {
+                if (powerCurtain != null && powerCurtain.getParent() instanceof ViewGroup) {
+                    ((ViewGroup) powerCurtain.getParent()).removeView(powerCurtain);
+                }
+                powerCurtain = new View(act);
+                powerCurtain.setBackgroundColor(Color.BLACK);
+                powerCurtain.setClickable(true);
+                powerCurtain.setFocusable(false);
+                if (Build.VERSION.SDK_INT >= 21) powerCurtain.setElevation(1000f);
+                content.addView(powerCurtain, new ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            }
+            powerCurtain.animate().cancel();
+            powerCurtain.setAlpha(1f);
+            powerCurtain.setVisibility(View.VISIBLE);
+            powerCurtain.bringToFront();
+        } catch (Exception ignored) {}
+    }
+
+    private static void hidePowerCurtain(Activity act) {
+        if (powerCurtain == null) return;
+        try {
+            powerCurtain.animate().cancel();
+            powerCurtain.setVisibility(View.GONE);
+            powerCurtain.setAlpha(0f);
+        } catch (Exception ignored) {}
+    }
+
+    @SuppressWarnings("deprecation")
+    private static void revealFromPowerCurtain(Context appCtx, Activity act) {
+        try {
+            PowerManager pm = (PowerManager) appCtx.getSystemService(Context.POWER_SERVICE);
+            if (pm != null && !pm.isInteractive()) {
+                PowerManager.WakeLock wl = pm.newWakeLock(
+                        PowerManager.SCREEN_BRIGHT_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP,
+                        "lida:power_rest");
+                wl.acquire(1200L);
+            }
+        } catch (Exception ignored) {}
+        if (powerCurtain != null && powerCurtain.getVisibility() == View.VISIBLE) {
+            try {
+                final View curtain = powerCurtain;
+                curtain.animate().alpha(0f).setDuration(110L).withEndAction(() -> {
+                    curtain.setVisibility(View.GONE);
+                    curtain.setAlpha(0f);
+                }).start();
+            } catch (Exception ignored) {
+                hidePowerCurtain(act);
+            }
+        }
+    }
+
+    @PluginMethod
+    public void dismissKeyguard(PluginCall call) {
+        Activity act = getActivity();
+        if (act == null || Build.VERSION.SDK_INT < 26) {
+            JSObject r = new JSObject();
+            r.put("ok", true);
+            r.put("wasLocked", false);
+            call.resolve(r);
+            return;
+        }
+        KeyguardManager km = (KeyguardManager) act.getSystemService(Context.KEYGUARD_SERVICE);
+        if (km == null || !km.isKeyguardLocked()) {
+            JSObject r = new JSObject();
+            r.put("ok", true);
+            r.put("wasLocked", false);
+            call.resolve(r);
+            return;
+        }
+        AtomicBoolean resolved = new AtomicBoolean(false);
+        act.runOnUiThread(() -> {
+            try {
+                setActivityBlur(act, true);
+                km.requestDismissKeyguard(act, new KeyguardManager.KeyguardDismissCallback() {
+                    @Override
+                    public void onDismissSucceeded() {
+                        setActivityBlur(act, false);
+                        if (resolved.compareAndSet(false, true)) {
+                            JSObject r = new JSObject();
+                            r.put("ok", true);
+                            r.put("wasLocked", true);
+                            call.resolve(r);
+                        }
+                    }
+
+                    @Override
+                    public void onDismissCancelled() {
+                        setActivityBlur(act, false);
+                        if (resolved.compareAndSet(false, true)) {
+                            JSObject r = new JSObject();
+                            r.put("ok", false);
+                            call.resolve(r);
+                        }
+                    }
+
+                    @Override
+                    public void onDismissError() {
+                        setActivityBlur(act, false);
+                        if (resolved.compareAndSet(false, true)) {
+                            JSObject r = new JSObject();
+                            r.put("ok", false);
+                            call.resolve(r);
+                        }
+                    }
+                });
+            } catch (Exception e) {
+                setActivityBlur(act, false);
+                if (resolved.compareAndSet(false, true)) {
+                    JSObject r = new JSObject();
+                    r.put("ok", false);
+                    call.resolve(r);
+                }
+            }
+        });
+    }
+
     @PluginMethod
     public void authenticateBiometric(PluginCall call) {
         Activity act = getActivity();
@@ -164,6 +309,47 @@ public class LidaRestPlugin extends Plugin {
             try {
                 // Blur nativo acelerado por GPU atrás do pop-up biométrico da Samsung / Android 12+
                 setActivityBlur(act, true);
+
+                // Se o Keyguard do Android estiver travado (após apertar botão Power), desbloqueia
+                // o sistema + o Lida em UM único toque de digital (evita pedir bloqueio 2 vezes!).
+                if (Build.VERSION.SDK_INT >= 26) {
+                    KeyguardManager km = (KeyguardManager) act.getSystemService(Context.KEYGUARD_SERVICE);
+                    if (km != null && km.isKeyguardLocked()) {
+                        km.requestDismissKeyguard(act, new KeyguardManager.KeyguardDismissCallback() {
+                            @Override
+                            public void onDismissSucceeded() {
+                                setActivityBlur(act, false);
+                                if (resolved.compareAndSet(false, true)) {
+                                    JSObject r = new JSObject();
+                                    r.put("ok", true);
+                                    call.resolve(r);
+                                }
+                            }
+
+                            @Override
+                            public void onDismissCancelled() {
+                                setActivityBlur(act, false);
+                                if (resolved.compareAndSet(false, true)) {
+                                    JSObject r = new JSObject();
+                                    r.put("ok", false);
+                                    call.resolve(r);
+                                }
+                            }
+
+                            @Override
+                            public void onDismissError() {
+                                setActivityBlur(act, false);
+                                if (resolved.compareAndSet(false, true)) {
+                                    JSObject r = new JSObject();
+                                    r.put("ok", false);
+                                    call.resolve(r);
+                                }
+                            }
+                        });
+                        return;
+                    }
+                }
+
                 BiometricPrompt prompt = new BiometricPrompt(
                         (FragmentActivity) act,
                         ContextCompat.getMainExecutor(act),
@@ -219,16 +405,6 @@ public class LidaRestPlugin extends Plugin {
         } catch (Exception ignored) {}
     }
 
-    private static void dismissKeyguardIfNeeded(Activity act) {
-        if (act == null || Build.VERSION.SDK_INT < 26) return;
-        try {
-            KeyguardManager km = (KeyguardManager) act.getSystemService(Context.KEYGUARD_SERVICE);
-            if (km != null && km.isKeyguardLocked()) {
-                km.requestDismissKeyguard(act, null);
-            }
-        } catch (Exception ignored) {}
-    }
-
     private static void pauseWebViewIfPossible(MainActivity act) {
         if (act == null || act.getBridge() == null || !(act.getBridge().getWebView() instanceof WebView)) return;
         act.runOnUiThread(() -> {
@@ -243,36 +419,66 @@ public class LidaRestPlugin extends Plugin {
         });
     }
 
-    /** Chamado por MainActivity e WellbeingAccessibilityService quando o botão Power apaga a tela. */
-    @SuppressWarnings("deprecation")
+    /**
+     * Comportamento único do botão Power quando ativado:
+     * - 1º clique: cobre a tela com cortina preta (zero flash da Home), monta a Tela de Descanso NORMAL
+     *   já em modo bloqueado e só então acende a tela suavemente.
+     * - 2º clique (com a Tela de Descanso já aberta): deixa a tela apagar completamente para o bolso.
+     */
     public static void handleSystemScreenOff(Context ctx, MainActivity act) {
         long now = System.currentTimeMillis();
         if (now - lastScreenOffHandledMs < 400L) return;
         lastScreenOffHandledMs = now;
 
-        String mode = ctx.getSharedPreferences(REST_PREFS, Context.MODE_PRIVATE)
-                .getString(KEY_POWER_MODE, "off");
+        boolean enabled = ctx.getSharedPreferences(REST_PREFS, Context.MODE_PRIVATE)
+                .getBoolean(KEY_POWER_ENABLED, false);
         MainActivity targetAct = act != null ? act : MainActivity.getLiveInstance();
 
-        if ("off".equals(mode)) {
-            pauseWebViewIfPossible(targetAct);
+        if (!enabled) {
             if (targetAct != null) {
                 View wv = targetAct.getBridge() != null ? targetAct.getBridge().getWebView() : null;
-                targetAct.runOnUiThread(() -> restoreNormalWindow(targetAct, wv));
+                targetAct.runOnUiThread(() -> {
+                    hidePowerCurtain(targetAct);
+                    restoreNormalWindow(targetAct, wv);
+                });
                 if (wv != null) {
                     wv.post(() -> ((WebView) wv).evaluateJavascript(
                             "window.dispatchEvent(new CustomEvent('lida:system-screen-off'));", null));
                 }
             }
+            pauseWebViewIfPossible(targetAct);
             return;
         }
 
         boolean wasAlreadyInRest = nativeRestOpen;
         nativeRestOpen = true;
-        boolean goImmediateAod = "immediate".equals(mode) && !wasAlreadyInRest;
+        WellbeingAccessibilityService.onLauncherVisibilityChanged(true);
 
+        if (wasAlreadyInRest) {
+            if (pendingWakeRunnable != null) {
+                mainHandler.removeCallbacks(pendingWakeRunnable);
+                pendingWakeRunnable = null;
+            }
+            if (targetAct != null) {
+                targetAct.runOnUiThread(() -> {
+                    try { targetAct.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); } catch (Exception ignored) {}
+                });
+            }
+            pauseWebViewIfPossible(targetAct);
+            return;
+        }
+
+        // 1º clique: prepara a cortina preta e o modo bloqueado ANTES de renderizar a Tela de Descanso normal
         if (targetAct != null) {
-            targetAct.runOnUiThread(() -> setShowWhenLockedCompat(targetAct, true));
+            View wv = targetAct.getBridge() != null ? targetAct.getBridge().getWebView() : null;
+            targetAct.runOnUiThread(() -> {
+                showPowerCurtain(targetAct);
+                setShowWhenLockedCompat(targetAct, true);
+                applyFullscreen(targetAct, wv, true, "#000000");
+                if (wv instanceof WebView) {
+                    try { ((WebView) wv).onResume(); } catch (Exception ignored) {}
+                }
+            });
         }
 
         Intent hi = new Intent(ctx, MainActivity.class);
@@ -281,40 +487,23 @@ public class LidaRestPlugin extends Plugin {
                 | Intent.FLAG_ACTIVITY_SINGLE_TOP
                 | Intent.FLAG_ACTIVITY_NO_ANIMATION);
         hi.putExtra("fromPowerRest", true);
-        hi.putExtra("powerRestImmediate", goImmediateAod);
         try { ctx.startActivity(hi); } catch (Exception ignored) {}
 
         if (targetAct != null && targetAct.getBridge() != null && targetAct.getBridge().getWebView() != null) {
-            final String js = "window.dispatchEvent(new CustomEvent('lida:power-rest',{detail:{immediate:" + goImmediateAod + ",wasOpen:" + wasAlreadyInRest + "}}));";
-            targetAct.getBridge().getWebView().post(() -> targetAct.getBridge().getWebView().evaluateJavascript(js, null));
+            targetAct.getBridge().getWebView().post(() ->
+                    targetAct.getBridge().getWebView().evaluateJavascript(
+                            "window.dispatchEvent(new CustomEvent('lida:power-rest'));", null));
         }
 
-        if (wasAlreadyInRest) {
-            // 2º clique no botão Power enquanto já estava na Tela de Descanso: deixa a tela apagar no bolso!
-            if (targetAct != null) {
-                targetAct.runOnUiThread(() -> {
-                    try { targetAct.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); } catch (Exception ignored) {}
-                });
-            }
-            pauseWebViewIfPossible(targetAct);
-        } else if (goImmediateAod) {
-            // 1º clique no modo imediato: reacende suavemente direto no Always-On preto puro do Lida
-            final Context appCtx = ctx.getApplicationContext();
-            new Handler(Looper.getMainLooper()).postDelayed(() -> {
-                try {
-                    PowerManager pm = (PowerManager) appCtx.getSystemService(Context.POWER_SERVICE);
-                    if (pm != null && !pm.isInteractive()) {
-                        PowerManager.WakeLock wl = pm.newWakeLock(
-                                PowerManager.SCREEN_BRIGHT_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP,
-                                "lida:power_rest");
-                        wl.acquire(1200L);
-                    }
-                } catch (Exception ignored) {}
-            }, 220L);
-        } else {
-            // Modo "wake": tela fica apagada com 0% de gasto e ao acordar cai direto na Tela de Descanso
-            pauseWebViewIfPossible(targetAct);
-        }
+        // Fallback de segurança caso o JS demore para chamar notifyRestReady
+        final Context appCtx = ctx.getApplicationContext();
+        final Activity safeAct = targetAct;
+        if (pendingWakeRunnable != null) mainHandler.removeCallbacks(pendingWakeRunnable);
+        pendingWakeRunnable = () -> {
+            pendingWakeRunnable = null;
+            revealFromPowerCurtain(appCtx, safeAct);
+        };
+        mainHandler.postDelayed(pendingWakeRunnable, 280L);
     }
 
     /** Chamado quando a tela liga novamente. */
@@ -356,11 +545,12 @@ public class LidaRestPlugin extends Plugin {
             else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
             if (fullscreen) {
+                WellbeingAccessibilityService.onLauncherVisibilityChanged(true);
                 setShowWhenLockedCompat(act, true);
             } else {
+                hidePowerCurtain(act);
                 setActivityBlur(act, false);
                 setShowWhenLockedCompat(act, false);
-                dismissKeyguardIfNeeded(act);
             }
 
             WindowManager.LayoutParams lp = window.getAttributes();
