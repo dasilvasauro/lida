@@ -1,0 +1,3 @@
+- Always-On com sensor de proximidade: no bolso ou virado para baixo, a tela OLED apaga 100% e trava todos os toques.
+- Rejeição nativa de palma e braço: ignora multi-toque e contatos largos antes mesmo do toque triplo.
+- Toque triplo livre mantido em qualquer área, agora exigindo ponta de dedo curta e 3 toques próximos no mesmo ponto.

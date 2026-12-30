@@ -4,6 +4,32 @@
 // en/es (opcional): { title, items: [textos na mesma ordem] } para quem usa o app em inglês ou espanhol.
 export const CHANGELOG = [
   {
+    v: '3.0.0-alfa.40',
+    date: '2026-12-30',
+    title: 'Always-On: blindagem dupla contra bolso, palma e braço',
+    items: [
+      ['novo', 'Sensor de proximidade no Always-On: quando o celular fica coberto no bolso ou virado para baixo, a tela OLED apaga completamente e bloqueia 100% dos toques.'],
+      ['novo', 'Rejeição nativa de palma e braço: descarta multi-toque e contatos largos (como encostar o antebraço ou a coxa) antes mesmo de chegarem ao toque triplo.'],
+      ['melhoria', 'Toque triplo livre mantido em qualquer lugar da tela, agora validando ponta de dedo curta e 3 toques próximos entre si no mesmo raio.'],
+    ],
+    en: {
+      title: 'Always-On: dual pocket, palm & arm touch protection',
+      items: [
+        'Proximity sensor in Always-On: when covered in a pocket or placed face down, the OLED display goes pure black and blocks 100% of touches.',
+        'Native palm and arm rejection: discards multi-touch and wide contacts (such as resting a forearm or leg) before they reach the triple-tap detector.',
+        'Free anywhere triple-tap preserved, now validating brief fingertip contacts clustered in the same small spot.',
+      ],
+    },
+    es: {
+      title: 'Always-On: doble protección contra bolsillo, palma y brazo',
+      items: [
+        'Sensor de proximidad en Always-On: cuando el móvil está cubierto en el bolsillo o boca abajo, la pantalla OLED se apaga por completo y bloquea el 100% de los toques.',
+        'Rechazo nativo de palma y brazo: descarta multi-toque y contactos anchos antes de que lleguen al detector de triple toque.',
+        'Se mantiene el triple toque libre en cualquier parte de la pantalla, validando ahora toques cortos de dedo agrupados en el mismo punto.',
+      ],
+    },
+  },
+  {
     v: '3.0.0-alfa.39',
     date: '2026-12-30',
     title: 'Lida Launcher: proteção de bolso Always-On, Toolkit em tiles, modo circular e pastas coloridas',

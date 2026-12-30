@@ -1364,6 +1364,12 @@ html.ln-glass .is-launcher .ln-done-sec .task.done {
   transform: scale(1.38);
   box-shadow: 0 0 10px rgba(255, 255, 255, .85);
 }
+/* Bolso coberto (sensor de proximidade): tela OLED 100% apagada */
+.ln-rest-wrap.is-aod.is-pocket .ln-rest-stage,
+.ln-rest-wrap.is-aod.is-pocket .ln-aod-dots {
+  opacity: 0;
+  transition: opacity .22s ease;
+}
 
 /* Painel ao vivo & próximos itens na Tela de Descanso */
 .ln-rest-cards {

@@ -8,6 +8,7 @@ import android.content.IntentFilter;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.PowerManager;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.WebView;
@@ -21,6 +22,7 @@ public class MainActivity extends BridgeActivity {
 
     private BroadcastReceiver screenOffReceiver;
     private boolean wasStoppedWhileInteractive = false;
+    private boolean aodGestureRejected = false;
 
     public static MainActivity getLiveInstance() {
         return liveInstance;
@@ -201,7 +203,54 @@ public class MainActivity extends BridgeActivity {
     }
 
     @Override
+    public boolean dispatchTouchEvent(MotionEvent ev) {
+        if (ev == null || !isLauncherFlavor() || !LidaRestPlugin.isAodActive()) {
+            aodGestureRejected = false;
+            return super.dispatchTouchEvent(ev);
+        }
+        int action = ev.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            aodGestureRejected = false;
+        }
+        if (LidaRestPlugin.isPocketLocked()) {
+            if (!aodGestureRejected) {
+                aodGestureRejected = true;
+                MotionEvent cancel = MotionEvent.obtain(ev);
+                cancel.setAction(MotionEvent.ACTION_CANCEL);
+                super.dispatchTouchEvent(cancel);
+                cancel.recycle();
+            }
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                aodGestureRejected = false;
+            }
+            return true;
+        }
+        if (!aodGestureRejected && ev.getPointerCount() > 0) {
+            float density = getResources().getDisplayMetrics().density;
+            float majorDp = ev.getTouchMajor(0) / Math.max(1f, density);
+            float size = ev.getSize(0);
+            boolean isPalm = Build.VERSION.SDK_INT >= 33 && ev.getToolType(0) == MotionEvent.TOOL_TYPE_PALM;
+            if (LidaRestPlugin.isAccidentalAodTouch(ev.getPointerCount(), majorDp, size, isPalm)) {
+                aodGestureRejected = true;
+                MotionEvent cancel = MotionEvent.obtain(ev);
+                cancel.setAction(MotionEvent.ACTION_CANCEL);
+                super.dispatchTouchEvent(cancel);
+                cancel.recycle();
+                return true;
+            }
+        }
+        if (aodGestureRejected) {
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                aodGestureRejected = false;
+            }
+            return true;
+        }
+        return super.dispatchTouchEvent(ev);
+    }
+
+    @Override
     public void onDestroy() {
+        LidaRestPlugin.stopProximitySensor(this);
         if (liveInstance == this) {
             liveInstance = null;
             launcherResumed = false;

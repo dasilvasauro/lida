@@ -1,0 +1,3 @@
+- Always-On proximity sensor: when covered in a pocket or face down, the OLED goes pure black and locks 100% of touches.
+- Native palm and arm rejection: ignores multi-touch and wide contacts before reaching the triple-tap guard.
+- Free anywhere triple-tap preserved, now requiring brief fingertip taps clustered in the same spot.

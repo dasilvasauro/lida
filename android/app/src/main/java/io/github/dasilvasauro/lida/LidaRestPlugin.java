@@ -59,11 +59,16 @@ public class LidaRestPlugin extends Plugin {
     private static final Handler mainHandler = new Handler(Looper.getMainLooper());
     private static SensorManager sensorManager;
     private static SensorEventListener lightListener;
+    private static SensorManager proxSensorManager;
+    private static SensorEventListener proximityListener;
     private static float smoothedBrightness = -1f;
     private static String lastStatusBarColor = "#000000";
     private static boolean lastTransparent = false;
     private static Boolean lastDarkIcons = null;
     private static volatile boolean nativeRestOpen = false;
+    private static volatile boolean aodActive = false;
+    private static volatile boolean proximityCovered = false;
+    private static volatile long proximityUncoveredAtMs = 0L;
     private static volatile long lastScreenOffHandledMs = 0L;
     private static View powerCurtain = null;
     private static Runnable pendingWakeRunnable = null;
@@ -71,6 +76,28 @@ public class LidaRestPlugin extends Plugin {
 
     public static boolean isNativeRestOpen() {
         return nativeRestOpen;
+    }
+
+    public static boolean isAodActive() {
+        return aodActive;
+    }
+
+    public static boolean isPocketLocked() {
+        return aodActive && (proximityCovered || (System.currentTimeMillis() - proximityUncoveredAtMs < 320L));
+    }
+
+    /**
+     * Rejeita toques de bolso, palma ou braço enquanto mantém o toque livre com ponta de dedo.
+     * - multi-toque (pointerCount > 1)
+     * - ferramenta identificada como palma (API 33+)
+     * - área larga em dp (touchMajorDp > 82f) ou fração alta (0.30f < size <= 1.0f)
+     */
+    public static boolean isAccidentalAodTouch(int pointerCount, float touchMajorDp, float size, boolean isPalmTool) {
+        if (pointerCount > 1) return true;
+        if (isPalmTool) return true;
+        if (touchMajorDp > 82f) return true;
+        if (size > 0.30f && size <= 1.0f) return true;
+        return false;
     }
 
     @PluginMethod
@@ -511,6 +538,7 @@ public class LidaRestPlugin extends Plugin {
                 }
             }
             pauseWebViewIfPossible(targetAct);
+            stopProximitySensor(targetAct);
             return;
         }
 
@@ -530,6 +558,7 @@ public class LidaRestPlugin extends Plugin {
                 });
             }
             pauseWebViewIfPossible(targetAct);
+            stopProximitySensor(targetAct);
             return;
         }
 
@@ -636,6 +665,9 @@ public class LidaRestPlugin extends Plugin {
                 lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
                 window.setAttributes(lp);
             }
+            aodActive = dim && fullscreen;
+            if (aodActive) startProximitySensor(act);
+            else stopProximitySensor(act);
             applyFullscreen(act, webView, fullscreen, statusBarColor);
         } catch (Exception ignored) {}
     }
@@ -691,6 +723,56 @@ public class LidaRestPlugin extends Plugin {
         }
         lightListener = null;
         smoothedBrightness = -1f;
+    }
+
+    private static void dispatchProximityEvent(Activity act, boolean covered) {
+        MainActivity m = act instanceof MainActivity ? (MainActivity) act : MainActivity.getLiveInstance();
+        if (m == null || m.getBridge() == null || m.getBridge().getWebView() == null) return;
+        final WebView wv = m.getBridge().getWebView();
+        final String js = "window.dispatchEvent(new CustomEvent('lida:aod-proximity',{detail:{covered:" + covered + "}}));";
+        wv.post(() -> wv.evaluateJavascript(js, null));
+    }
+
+    private static void startProximitySensor(Activity act) {
+        if (proximityListener != null || act == null) return;
+        try {
+            proxSensorManager = (SensorManager) act.getSystemService(Context.SENSOR_SERVICE);
+            if (proxSensorManager == null) return;
+            Sensor prox = proxSensorManager.getDefaultSensor(Sensor.TYPE_PROXIMITY);
+            if (prox == null) return;
+            final float maxRange = prox.getMaximumRange();
+            final float nearThresh = maxRange > 0f ? Math.min(maxRange, 4.0f) : 1.0f;
+            proximityListener = new SensorEventListener() {
+                @Override
+                public void onSensorChanged(SensorEvent event) {
+                    if (event == null || event.values == null || event.values.length == 0) return;
+                    boolean covered = event.values[0] < nearThresh;
+                    if (covered == proximityCovered) return;
+                    proximityCovered = covered;
+                    if (!covered) proximityUncoveredAtMs = System.currentTimeMillis();
+                    dispatchProximityEvent(act, covered);
+                }
+
+                @Override
+                public void onAccuracyChanged(Sensor sensor, int accuracy) {}
+            };
+            proxSensorManager.registerListener(proximityListener, prox, SensorManager.SENSOR_DELAY_NORMAL);
+        } catch (Exception ignored) {
+            stopProximitySensor(act);
+        }
+    }
+
+    public static void stopProximitySensor(Activity act) {
+        boolean wasCovered = proximityCovered;
+        if (proxSensorManager != null && proximityListener != null) {
+            try { proxSensorManager.unregisterListener(proximityListener); } catch (Exception ignored) {}
+        }
+        proximityListener = null;
+        proximityCovered = false;
+        proximityUncoveredAtMs = 0L;
+        if (wasCovered) {
+            dispatchProximityEvent(act, false);
+        }
     }
 
     public static void paintSystemBarSurfaces(

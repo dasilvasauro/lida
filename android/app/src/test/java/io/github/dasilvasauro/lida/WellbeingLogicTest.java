@@ -163,4 +163,20 @@ public class WellbeingLogicTest {
         assertFalse(WellbeingLogic.isProtectedFinancialPackage("org.mozilla.firefox", custom));
         assertFalse(WellbeingLogic.isProtectedFinancialPackage("com.instagram.android", custom));
     }
+
+    @Test
+    public void testAodAccidentalTouchRejection() {
+        // Ponta de dedo normal deve passar
+        assertFalse(LidaRestPlugin.isAccidentalAodTouch(1, 24f, 0.08f, false));
+        assertFalse(LidaRestPlugin.isAccidentalAodTouch(1, 60f, 0.25f, false));
+        // Em alguns aparelhos getSize() vem 0 ou > 1; não pode bloquear dedo válido
+        assertFalse(LidaRestPlugin.isAccidentalAodTouch(1, 28f, 0f, false));
+        assertFalse(LidaRestPlugin.isAccidentalAodTouch(1, 28f, 1.5f, false));
+
+        // Multi-toque, palma, braço largo (touchMajorDp > 82) ou fração de área alta são rejeitados
+        assertTrue(LidaRestPlugin.isAccidentalAodTouch(2, 24f, 0.08f, false));
+        assertTrue(LidaRestPlugin.isAccidentalAodTouch(1, 24f, 0.08f, true));
+        assertTrue(LidaRestPlugin.isAccidentalAodTouch(1, 85f, 0.12f, false));
+        assertTrue(LidaRestPlugin.isAccidentalAodTouch(1, 30f, 0.35f, false));
+    }
 }

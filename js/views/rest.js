@@ -78,6 +78,7 @@ export function closeRestScreen() {
   const el = activeEl;
   el._cleanupPower?.();
   el._cleanupWake?.();
+  el._cleanupProx?.();
   activeEl = null;
   locked = false;
   dimmed = false;
@@ -264,6 +265,15 @@ export function openRestScreen({ startLocked = false, forceLock = false, instant
   wrap._cleanupPower = () => window.removeEventListener('lida:system-screen-off', onPower);
   wrap._cleanupWake = () => window.removeEventListener('lida:system-screen-on', onWake);
 
+  let pocketCovered = false;
+  const onProximity = (e) => {
+    pocketCovered = !!e?.detail?.covered;
+    wrap.classList.toggle('is-pocket', pocketCovered);
+    if (pocketCovered) resetAodTaps();
+  };
+  window.addEventListener('lida:aod-proximity', onProximity);
+  wrap._cleanupProx = () => window.removeEventListener('lida:aod-proximity', onProximity);
+
   let mountedStyle = '';
   const paintStyleLabel = (styleId) => {
     const found = REST_CLOCK_STYLES.find(([k]) => k === styleId);
@@ -340,11 +350,15 @@ export function openRestScreen({ startLocked = false, forceLock = false, instant
     }, rp.lockAfterSec * 1000);
   }
 
-  // Proteção de bolso no Always-On: exige 3 toques rápidos na tela apagada (com 3 pontinhos indicadores)
+  // Proteção de bolso no Always-On: toque livre em qualquer área, porém validando ponta de dedo limpa
+  // (bloqueio por sensor de proximidade + rejeição de palma/braço nativa + cluster de 3 toques curtos)
   const aodGuard = wrap.querySelector('[data-aod-guard]');
   const aodDots = [...wrap.querySelectorAll('[data-aod-dot]')];
+  const activePointers = new Map();
   let aodTapCount = 0;
   let aodLastTap = 0;
+  let aodAnchorX = 0;
+  let aodAnchorY = 0;
   let aodResetT = 0;
 
   const paintAodDots = () => {
@@ -357,14 +371,18 @@ export function openRestScreen({ startLocked = false, forceLock = false, instant
     clearTimeout(aodResetT);
     aodTapCount = 0;
     aodLastTap = 0;
+    aodAnchorX = 0;
+    aodAnchorY = 0;
     paintAodDots();
   }
 
   const wakeFromAod = () => {
     if (dimmed) {
       dimmed = false;
+      pocketCovered = false;
+      activePointers.clear();
       resetAodTaps();
-      wrap.classList.remove('is-aod');
+      wrap.classList.remove('is-aod', 'is-pocket');
       clearInterval(driftTimer);
       const st = wrap.querySelector('[data-rest-stage]');
       if (st) st.style.transform = '';
@@ -376,14 +394,58 @@ export function openRestScreen({ startLocked = false, forceLock = false, instant
     return false;
   };
 
+  const isWideContact = (e) => (Number(e.width) > 54) || (Number(e.height) > 54);
+
   aodGuard?.addEventListener('pointerdown', (e) => {
-    if (!dimmed) return;
+    if (!dimmed || pocketCovered) return;
     e.preventDefault();
     e.stopPropagation();
+    if (activePointers.size > 0 || isWideContact(e)) {
+      for (const p of activePointers.values()) p.bad = true;
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY, downAt: Date.now(), bad: true });
+      resetAodTaps();
+      return;
+    }
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY, downAt: Date.now(), bad: false });
+  });
+
+  aodGuard?.addEventListener('pointermove', (e) => {
+    const p = activePointers.get(e.pointerId);
+    if (!p) return;
+    if (!dimmed || pocketCovered) { p.bad = true; return; }
+    if (Math.hypot(e.clientX - p.x, e.clientY - p.y) > 24 || isWideContact(e)) {
+      p.bad = true;
+    }
+  });
+
+  aodGuard?.addEventListener('pointercancel', (e) => {
+    activePointers.delete(e.pointerId);
+    resetAodTaps();
+  });
+
+  aodGuard?.addEventListener('pointerup', (e) => {
+    const p = activePointers.get(e.pointerId);
+    activePointers.delete(e.pointerId);
+    if (!p || !dimmed || pocketCovered) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const holdMs = Date.now() - p.downAt;
+    const travel = Math.hypot(e.clientX - p.x, e.clientY - p.y);
+    if (p.bad || activePointers.size > 0 || holdMs > 280 || travel > 24 || isWideContact(e)) {
+      resetAodTaps();
+      return;
+    }
     const t = Date.now();
-    if (t - aodLastTap > 650) aodTapCount = 0;
+    const withinTime = aodTapCount > 0 && (t - aodLastTap <= 550);
+    const withinRadius = aodTapCount > 0 && (Math.hypot(e.clientX - aodAnchorX, e.clientY - aodAnchorY) <= 85);
+    if (!withinTime || !withinRadius) {
+      aodTapCount = 1;
+      aodAnchorX = e.clientX;
+      aodAnchorY = e.clientY;
+    } else {
+      aodTapCount = Math.min(3, aodTapCount + 1);
+    }
     aodLastTap = t;
-    aodTapCount = Math.min(3, aodTapCount + 1);
     paintAodDots();
     clearTimeout(aodResetT);
     if (aodTapCount >= 3) {
@@ -391,7 +453,7 @@ export function openRestScreen({ startLocked = false, forceLock = false, instant
       setTimeout(() => wakeFromAod(), 110);
     } else {
       haptic('tick');
-      aodResetT = setTimeout(resetAodTaps, 750);
+      aodResetT = setTimeout(resetAodTaps, 650);
     }
   });
   aodGuard?.addEventListener('click', (e) => {
