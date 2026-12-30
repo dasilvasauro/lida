@@ -51,7 +51,7 @@ public class MainActivity extends BridgeActivity {
                 public void onReceive(Context context, Intent intent) {
                     String action = intent.getAction();
                     if (Intent.ACTION_SCREEN_OFF.equals(action)) {
-                        LidaRestPlugin.applyWindowFlags(MainActivity.this, false, false, 0f);
+                        LidaRestPlugin.applyWindowFlags(MainActivity.this, false, false, 0f, false);
                         if (bridge != null && bridge.getWebView() != null) {
                             bridge.getWebView().post(() ->
                                     bridge.getWebView().evaluateJavascript("window.dispatchEvent(new CustomEvent('lida:system-screen-off'));", null));

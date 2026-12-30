@@ -1,15 +1,19 @@
 // Tela de Descanso completa do Lida Launcher:
-// - Transparente sobre o papel de parede escolhido (ou preset atmosférico)
-// - Modo Cafeína (não bloqueia o celular enquanto ativa)
-// - Após alguns segundos escurece e atua como Always-On (com micro-deslocamento anti burn-in)
-// - Após tempo configurável exibe animação do cadeado se fechando e exige segurança independente:
-//     PIN (até 8 dígitos, teclado próprio), Sequência 3x3 de quadrados ou Senha longa (sem distorcer teclado)
-// - Botão Power fecha a Tela de Descanso para não voltar nela após desbloquear o Android
-import { loadRestPrefs, verifyRestSecret, hasRestLockConfigured } from '../core/rest.js';
+// - Fullscreen imersivo automático (oculta barra de status e barra de navegação no Android)
+// - 6 estilos de relógio (Digital, Analógico com ponteiro de segundos, Retrô VT323, Escrito, Lidinho, Pop)
+// - Painel ao vivo: tarefas com tempo, Pomodoros, Timers, Cronômetro, próximas tarefas agendadas e próximos alarmes
+// - "Slide to unlock" clássico inspirado no primeiro iPhone (sem sair com um simples toque)
+// - Foto nítida por padrão (opcionalmente embaçada), Cafeína, Always-On anti burn-in e biometria/PIN/3x3/senha
+import { loadRestPrefs, saveRestPrefs, verifyRestSecret, hasRestLockConfigured, REST_CLOCK_STYLES, timeInWordsPt } from '../core/rest.js';
 import { P } from '../state.js';
-import { buckets } from '../core/tasks.js';
-import { today, now } from '../lib/clock.js';
-import { esc, fmtDayLong, fmtTime, pad } from '../lib/util.js';
+import { focusedTask } from '../core/focus.js';
+import { taskTimer, pomoState, fmt } from './focus.js';
+import { loadPomo, loadTimers, timerRemainingMs, loadStopwatch, stopwatchTotalMs } from '../core/toolkit.js';
+import { upcoming } from '../core/alarms.js';
+import { streakInfo, streakMood } from '../core/streak.js';
+import { moodSrc } from './streak.js';
+import { today, now, nowMs } from '../lib/clock.js';
+import { esc, fmtDayLong, fmtTime, pad, addDays, weekday, WD_SHORT, isoOfMs } from '../lib/util.js';
 import { icon } from '../ui/ui.js';
 import { call, isNative } from '../native.js';
 import { haptic } from '../ui/haptics.js';
@@ -33,15 +37,21 @@ export function isRestOpen() {
   return !!activeEl;
 }
 
+function setNativeWindow(opts) {
+  if (!isNative()) return;
+  call('LidaRest', 'setKeepAwake', opts).catch(() => {});
+}
+
 export function closeRestScreen() {
   if (!activeEl) return;
   clearTimeout(dimTimer);
   clearTimeout(lockTimer);
   clearInterval(driftTimer);
   clearInterval(clockTimer);
-  if (isNative()) call('LidaRest', 'setKeepAwake', { awake: false, dimScreen: false }).catch(() => {});
+  setNativeWindow({ awake: false, dimScreen: false, fullscreen: false });
   const el = activeEl;
   el._cleanupPower?.();
+  el._cleanupWake?.();
   activeEl = null;
   locked = false;
   dimmed = false;
@@ -52,8 +62,9 @@ export function closeRestScreen() {
 
 export function openRestScreen({ startLocked = false } = {}) {
   if (activeEl) {
-    if (startLocked && hasRestLockConfigured(loadRestPrefs())) {
-      const rp = loadRestPrefs();
+    const rp = loadRestPrefs();
+    setNativeWindow({ awake: !!rp.caffeine, dimScreen: false, fullscreen: true });
+    if (startLocked && hasRestLockConfigured(rp)) {
       locked = true;
       dimmed = false;
       clearTimeout(dimTimer);
@@ -63,12 +74,12 @@ export function openRestScreen({ startLocked = false } = {}) {
       activeEl.classList.add('is-locked');
       const lb = activeEl.querySelector('[data-lock-badge]');
       if (lb) lb.hidden = false;
-      const h = activeEl.querySelector('[data-rhint]');
-      if (h) h.textContent = 'Toque para desbloquear';
+      updateSlideLabel(activeEl);
       renderUnlockUi(activeEl, rp, { autoBio: true });
     }
     return;
   }
+
   const rp = loadRestPrefs();
   const canLock = hasRestLockConfigured(rp);
   locked = !!(startLocked && canLock);
@@ -80,24 +91,31 @@ export function openRestScreen({ startLocked = false } = {}) {
   wrap.innerHTML = `
     <div class="ln-rest-bg"${bgUrl ? ` style="background-image:url('${esc(bgUrl)}')"` : ''}></div>
     <div class="ln-rest-scrim"></div>
+    <button type="button" class="ln-rest-style-btn" data-rstyle aria-label="Estilo do relógio" title="Trocar estilo do relógio">
+      ${icon('palette', 'sm')}<span data-rstyle-lbl></span>
+    </button>
     <div class="ln-rest-stage" data-rest-stage>
       <div class="ln-rest-lock-badge" data-lock-badge hidden>
         <span class="ln-lock-anim">${icon('lock')}</span>
       </div>
-      <div class="ln-rest-clock" data-rclock></div>
+      <div class="ln-rest-clock-host" data-rclock-host></div>
       <div class="ln-rest-date" data-rdate></div>
-      <div class="ln-rest-next" data-rnext></div>
+      <div class="ln-rest-cards" data-rcards></div>
       <div class="ln-rest-unlock-slot" data-runlock></div>
     </div>
-    <div class="ln-rest-hint" data-rhint>Toque para voltar</div>`;
+    <div class="ln-slide-wrap" data-slide-wrap>
+      <div class="ln-slide-track" data-slide-track>
+        <span class="ln-slide-label" data-slide-lbl>deslize para sair</span>
+        <button type="button" class="ln-slide-thumb" data-slide-thumb aria-label="Deslizar para sair">${icon('right')}</button>
+      </div>
+    </div>`;
   document.body.appendChild(wrap);
   activeEl = wrap;
   requestAnimationFrame(() => wrap.classList.add('open'));
   window.dispatchEvent(new CustomEvent('lida:rest-changed'));
 
-  if (isNative() && rp.caffeine) {
-    call('LidaRest', 'setKeepAwake', { awake: true, dimScreen: false }).catch(() => {});
-  }
+  // Entra sempre em fullscreen imersivo (mesmo se Cafeína estiver desligado)
+  setNativeWindow({ awake: !!rp.caffeine, dimScreen: false, fullscreen: true });
 
   // Botão Power fecha a Tela de Descanso por padrão; se lockOnScreenWake estiver ligado, mantém bloqueada
   const onPower = () => {
@@ -115,30 +133,62 @@ export function openRestScreen({ startLocked = false } = {}) {
     wrap.classList.add('is-locked');
     const lb = wrap.querySelector('[data-lock-badge]');
     if (lb) lb.hidden = false;
-    const h = wrap.querySelector('[data-rhint]');
-    if (h) h.textContent = 'Toque para desbloquear';
+    updateSlideLabel(wrap);
     const st = wrap.querySelector('[data-rest-stage]');
     if (st) st.style.transform = '';
   };
+  const onWake = () => {
+    const cur = loadRestPrefs();
+    if (activeEl === wrap) setNativeWindow({ awake: !!cur.caffeine, dimScreen: false, fullscreen: true });
+  };
   window.addEventListener('lida:system-screen-off', onPower);
-  const cleanupPower = () => window.removeEventListener('lida:system-screen-off', onPower);
-  wrap._cleanupPower = cleanupPower;
+  window.addEventListener('lida:system-screen-on', onWake);
+  wrap._cleanupPower = () => window.removeEventListener('lida:system-screen-off', onPower);
+  wrap._cleanupWake = () => window.removeEventListener('lida:system-screen-on', onWake);
+
+  let mountedStyle = '';
+  const paintStyleLabel = (styleId) => {
+    const found = REST_CLOCK_STYLES.find(([k]) => k === styleId);
+    const lbl = wrap.querySelector('[data-rstyle-lbl]');
+    if (lbl) lbl.textContent = found ? found[1] : 'Digital';
+  };
 
   const paintInfo = () => {
+    if (!activeEl) return;
+    const curPrefs = loadRestPrefs();
+    const styleId = REST_CLOCK_STYLES.some(([k]) => k === curPrefs.clockStyle) ? curPrefs.clockStyle : 'digital';
     const d = now();
-    const rc = wrap.querySelector('[data-rclock]');
+    const S = P();
+    const host = wrap.querySelector('[data-rclock-host]');
+    if (host) {
+      if (mountedStyle !== styleId) {
+        mountedStyle = styleId;
+        host.innerHTML = buildClockMarkup(styleId, S);
+        paintStyleLabel(styleId);
+      }
+      updateClockValues(host, styleId, d);
+    }
     const rd = wrap.querySelector('[data-rdate]');
-    const rn = wrap.querySelector('[data-rnext]');
-    if (rc) rc.textContent = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
     if (rd) rd.textContent = fmtDayLong(today());
-    if (rn) {
-      const B = buckets(P(), today());
-      const next = B.today.filter((t) => t.time).sort((a, b) => a.time.localeCompare(b.time))[0] || B.today[0];
-      rn.textContent = next ? `${next.time ? `${fmtTime(next.time)} · ` : ''}${next.title}` : 'Tudo livre por hoje';
+    const cardsEl = wrap.querySelector('[data-rcards]');
+    if (cardsEl && !wrap.classList.contains('show-unlock')) {
+      cardsEl.innerHTML = renderStatusCards(S, today(), d);
     }
   };
+
   paintInfo();
-  clockTimer = setInterval(paintInfo, 15000);
+  updateSlideLabel(wrap);
+  clockTimer = setInterval(paintInfo, 1000);
+
+  wrap.querySelector('[data-rstyle]')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const cur = loadRestPrefs().clockStyle || 'digital';
+    const idx = REST_CLOCK_STYLES.findIndex(([k]) => k === cur);
+    const next = REST_CLOCK_STYLES[(idx + 1) % REST_CLOCK_STYLES.length][0];
+    saveRestPrefs({ clockStyle: next });
+    haptic('tick');
+    paintInfo();
+  });
 
   const scheduleDim = () => {
     clearTimeout(dimTimer);
@@ -147,9 +197,7 @@ export function openRestScreen({ startLocked = false } = {}) {
         if (!activeEl) return;
         dimmed = true;
         wrap.classList.add('is-aod');
-        if (isNative() && rp.caffeine) {
-          call('LidaRest', 'setKeepAwake', { awake: true, dimScreen: true, brightness: 0.03 }).catch(() => {});
-        }
+        setNativeWindow({ awake: !!rp.caffeine, dimScreen: !!rp.caffeine, brightness: 0.03, fullscreen: true });
         driftTimer = setInterval(() => {
           const st = wrap.querySelector('[data-rest-stage]');
           if (st && dimmed) {
@@ -167,9 +215,8 @@ export function openRestScreen({ startLocked = false } = {}) {
     wrap.classList.add('is-locked');
     const lb = wrap.querySelector('[data-lock-badge]');
     if (lb) lb.hidden = false;
-    const h = wrap.querySelector('[data-rhint]');
-    if (h) h.textContent = 'Toque para desbloquear';
-    setTimeout(() => { if (activeEl === wrap && locked) renderUnlockUi(wrap, rp, { autoBio: true }); }, 120);
+    updateSlideLabel(wrap);
+    setTimeout(() => { if (activeEl === wrap && locked) renderUnlockUi(wrap, rp, { autoBio: true }); }, 140);
   } else if (canLock && rp.lockAfterSec > 0) {
     lockTimer = setTimeout(() => {
       if (!activeEl) return;
@@ -177,8 +224,7 @@ export function openRestScreen({ startLocked = false } = {}) {
       wrap.classList.add('is-locked');
       const lb = wrap.querySelector('[data-lock-badge]');
       if (lb) lb.hidden = false;
-      const h = wrap.querySelector('[data-rhint]');
-      if (h) h.textContent = 'Toque para desbloquear';
+      updateSlideLabel(wrap);
       haptic('tap');
     }, rp.lockAfterSec * 1000);
   }
@@ -190,24 +236,302 @@ export function openRestScreen({ startLocked = false } = {}) {
       clearInterval(driftTimer);
       const st = wrap.querySelector('[data-rest-stage]');
       if (st) st.style.transform = '';
-      if (isNative() && rp.caffeine) {
-        call('LidaRest', 'setKeepAwake', { awake: true, dimScreen: false }).catch(() => {});
-      }
+      setNativeWindow({ awake: !!rp.caffeine, dimScreen: false, fullscreen: true });
       scheduleDim();
       return true;
     }
     return false;
   };
 
+  // Toque simples NÃO sai da Tela de Descanso: apenas acorda do Always-On escurecido
   wrap.addEventListener('click', (e) => {
-    if (e.target.closest('[data-runlock] > *')) return;
+    if (e.target.closest('[data-rstyle], [data-slide-wrap], [data-runlock] > *')) return;
     if (wakeFromAod()) return;
+    if (wrap.classList.contains('show-unlock')) {
+      closeUnlockUi(wrap);
+    }
+  });
+
+  bindSlideToUnlock(wrap, () => {
+    wakeFromAod();
     if (!locked) {
       closeRestScreen();
-      return;
+    } else {
+      renderUnlockUi(wrap, loadRestPrefs(), { autoBio: true });
     }
-    renderUnlockUi(wrap, rp, { autoBio: true });
+  }, wakeFromAod);
+}
+
+function updateSlideLabel(wrap) {
+  const lbl = wrap?.querySelector('[data-slide-lbl]');
+  if (lbl) lbl.textContent = locked ? 'deslize para desbloquear' : 'deslize para sair';
+}
+
+/* ---------- 6 Estilos de Relógio ---------- */
+function buildClockMarkup(style, S) {
+  if (style === 'analog') {
+    const ticks = Array.from({ length: 60 }, (_, i) => {
+      const major = i % 5 === 0;
+      const a = (i * 6) * Math.PI / 180;
+      const r1 = major ? 76 : 81;
+      const r2 = 88;
+      const x1 = 96 + Math.sin(a) * r1;
+      const y1 = 96 - Math.cos(a) * r1;
+      const x2 = 96 + Math.sin(a) * r2;
+      const y2 = 96 - Math.cos(a) * r2;
+      return `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" class="${major ? 'an-maj' : 'an-min'}"/>`;
+    }).join('');
+    return `<div class="rc-analog">
+      <svg viewBox="0 0 192 192" aria-hidden="true">
+        <circle cx="96" cy="96" r="92" class="an-dial"/>
+        ${ticks}
+        <text x="96" y="34" class="an-num">12</text>
+        <text x="162" y="101" class="an-num">3</text>
+        <text x="96" y="168" class="an-num">6</text>
+        <text x="30" y="101" class="an-num">9</text>
+        <line x1="96" y1="96" x2="96" y2="54" class="an-hand-h" data-hand-h/>
+        <line x1="96" y1="96" x2="96" y2="32" class="an-hand-m" data-hand-m/>
+        <g data-hand-s>
+          <line x1="96" y1="112" x2="96" y2="24" class="an-hand-s"/>
+          <circle cx="96" cy="24" r="3" class="an-sec-dot"/>
+        </g>
+        <circle cx="96" cy="96" r="4.5" class="an-cap"/>
+      </svg>
+    </div>`;
+  }
+  if (style === 'retro') {
+    return `<div class="rc-retro">
+      <span class="rt-tile"><b data-rh>00</b><i></i></span>
+      <span class="rt-sep" data-rsep>:</span>
+      <span class="rt-tile"><b data-rm>00</b><i></i></span>
+      <span class="rt-tile sm"><b data-rs>00</b><i></i></span>
+    </div>`;
+  }
+  if (style === 'written') {
+    return `<div class="rc-written">
+      <b data-rw-main></b>
+      <small data-rw-per></small>
+    </div>`;
+  }
+  if (style === 'lidinho') {
+    const mood = streakMood(streakInfo(S));
+    return `<div class="rc-lidinho">
+      <span class="rl-num" data-rh>00</span>
+      <div class="rl-orbit-wrap">
+        <div class="rl-orbit" data-rl-orbit><i class="rl-star"></i></div>
+        <img src="${moodSrc(mood)}" alt="Lidinho" width="66" height="66">
+      </div>
+      <span class="rl-num" data-rm>00</span>
+    </div>`;
+  }
+  if (style === 'pop') {
+    return `<div class="rc-pop">
+      <b class="rp-h" data-rh>00</b>
+      <div class="rp-row"><b class="rp-m" data-rm>00</b><span class="rp-s" data-rs>00</span></div>
+    </div>`;
+  }
+  return `<div class="rc-digital"><b data-rh>00</b><span class="rd-colon">:</span><b data-rm>00</b><small data-rs>00</small></div>`;
+}
+
+function updateClockValues(host, style, d) {
+  const h = d.getHours();
+  const m = d.getMinutes();
+  const s = d.getSeconds();
+  const hh = pad(h);
+  const mm = pad(m);
+  const ss = pad(s);
+
+  if (style === 'analog') {
+    const hDeg = ((h % 12) + m / 60) * 30;
+    const mDeg = (m + s / 60) * 6;
+    const sDeg = s * 6;
+    host.querySelector('[data-hand-h]')?.setAttribute('transform', `rotate(${hDeg.toFixed(1)} 96 96)`);
+    host.querySelector('[data-hand-m]')?.setAttribute('transform', `rotate(${mDeg.toFixed(1)} 96 96)`);
+    host.querySelector('[data-hand-s]')?.setAttribute('transform', `rotate(${sDeg.toFixed(1)} 96 96)`);
+    return;
+  }
+  if (style === 'written') {
+    const w = timeInWordsPt(h, m);
+    const wm = host.querySelector('[data-rw-main]');
+    const wp = host.querySelector('[data-rw-per]');
+    if (wm) wm.textContent = w.main;
+    if (wp) { wp.textContent = w.period; wp.hidden = !w.period; }
+    return;
+  }
+  const elH = host.querySelector('[data-rh]');
+  const elM = host.querySelector('[data-rm]');
+  const elS = host.querySelector('[data-rs]');
+  if (elH) elH.textContent = hh;
+  if (elM) elM.textContent = mm;
+  if (elS) elS.textContent = ss;
+  if (style === 'retro') {
+    const sep = host.querySelector('[data-rsep]');
+    if (sep) sep.classList.toggle('dim', s % 2 === 1);
+  } else if (style === 'lidinho') {
+    const orb = host.querySelector('[data-rl-orbit]');
+    if (orb) orb.style.transform = `rotate(${s * 6}deg)`;
+  }
+}
+
+/* ---------- Ao vivo (tarefas c/ tempo, Pomodoro, Timers, Cronômetro) + Próximas tarefas e alarmes ---------- */
+function collectRunningItems(S) {
+  const out = [];
+  try {
+    const tt = taskTimer();
+    if (tt?.taskId) {
+      const tk = S.byId.get(tt.taskId);
+      if (tk) {
+        const left = tt.leftSec ?? 0;
+        const val = `${left >= 0 ? fmt(left) : `+${fmt(-left)}`}${tt.running ? '' : ' · pausada'}`;
+        out.push({ ic: 'target', label: tk.title, val });
+      }
+    } else {
+      const ft = focusedTask();
+      if (ft) out.push({ ic: 'target', label: ft.title, val: 'Em foco' });
+    }
+  } catch { /* ignora */ }
+
+  try {
+    const ps = pomoState();
+    if (ps?.running) {
+      out.push({ ic: 'timer', label: ps.mode === 'focus' ? 'Pomodoro · Foco' : 'Pomodoro · Pausa', val: fmt(ps.leftSec) });
+    }
+  } catch { /* ignora */ }
+
+  try {
+    const tkP = loadPomo();
+    if (tkP?.running && tkP.endsAt) {
+      const leftSec = Math.max(0, Math.ceil((tkP.endsAt - Date.now()) / 1000));
+      out.push({ ic: 'timer', label: tkP.phase === 'work' ? 'Pomodoro · Foco' : 'Pomodoro · Pausa', val: fmt(leftSec) });
+    }
+  } catch { /* ignora */ }
+
+  try {
+    for (const tm of loadTimers()) {
+      if (tm?.running) {
+        out.push({ ic: 'stopwatch', label: tm.label || 'Timer', val: fmt(Math.ceil(timerRemainingMs(tm) / 1000)) });
+      }
+    }
+  } catch { /* ignora */ }
+
+  try {
+    const sw = loadStopwatch();
+    if (sw?.running) {
+      out.push({ ic: 'stopwatch', label: 'Cronômetro', val: fmt(Math.floor(stopwatchTotalMs(sw) / 1000)) });
+    }
+  } catch { /* ignora */ }
+
+  return out;
+}
+
+function fmtWhenDay(iso, todayIso, hhmm) {
+  if (iso === todayIso) return fmtTime(hhmm);
+  if (iso === addDays(todayIso, 1)) return `Amanhã ${fmtTime(hhmm)}`;
+  return `${WD_SHORT[weekday(iso)]} ${fmtTime(hhmm)}`;
+}
+
+function renderStatusCards(S, todayIso, d) {
+  const nowHHMM = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const live = collectRunningItems(S);
+
+  const nextTasks = (S.task || [])
+    .filter((t) => !t.done && !t.failed && !t.archived && t.due && t.time && (t.due > todayIso || (t.due === todayIso && t.time >= nowHHMM)))
+    .sort((a, b) => a.due.localeCompare(b.due) || a.time.localeCompare(b.time))
+    .slice(0, 2);
+
+  let nextAlarms = [];
+  try {
+    nextAlarms = upcoming(S, { days: 7, from: nowMs() }).slice(0, 2);
+  } catch { nextAlarms = []; }
+
+  const parts = [];
+  if (live.length) {
+    parts.push(`<div class="ln-rc-group">${live
+      .map((item) => `<div class="ln-rc-row is-live"><i class="ln-live-dot"></i>${icon(item.ic, 'sm')}<span class="grow">${esc(item.label)}</span><b>${esc(item.val)}</b></div>`)
+      .join('')}</div>`);
+  }
+
+  const upRows = [
+    ...nextTasks.map((t) => `<div class="ln-rc-row">${icon('upcoming', 'sm')}<span class="grow">${esc(t.title)}</span><small>${esc(fmtWhenDay(t.due, todayIso, t.time))}</small></div>`),
+    ...nextAlarms.map((a) => {
+      const iso = isoOfMs(a.at);
+      return `<div class="ln-rc-row is-alarm">${icon('alarm', 'sm')}<span class="grow">${esc(a.title)}</span><small>${esc(fmtWhenDay(iso, todayIso, a.time))}</small></div>`;
+    }),
+  ];
+
+  if (upRows.length) {
+    parts.push(`<div class="ln-rc-group">${upRows.join('')}</div>`);
+  } else if (!live.length) {
+    parts.push('<div class="ln-rc-empty">Sem tarefas ou alarmes próximos</div>');
+  }
+
+  return parts.join('');
+}
+
+/* ---------- "Slide to unlock" estilo primeiro iPhone ---------- */
+function bindSlideToUnlock(wrap, onSlid, wakeFromAod) {
+  const track = wrap.querySelector('[data-slide-track]');
+  const thumb = wrap.querySelector('[data-slide-thumb]');
+  const lbl = wrap.querySelector('[data-slide-lbl]');
+  if (!track || !thumb || !lbl) return;
+
+  let dragging = false;
+  let startX = 0;
+  let dx = 0;
+  let maxX = 180;
+
+  const snapBack = () => {
+    thumb.style.transition = 'transform .28s cubic-bezier(.22, 1, .36, 1)';
+    thumb.style.transform = 'translate3d(0, 0, 0)';
+    lbl.style.opacity = '';
+    dx = 0;
+  };
+
+  thumb.addEventListener('pointerdown', (e) => {
+    if (e.button !== undefined && e.button !== 0) return;
+    wakeFromAod?.();
+    dragging = true;
+    startX = e.clientX;
+    maxX = Math.max(48, track.clientWidth - thumb.offsetWidth - 10);
+    dx = 0;
+    thumb.style.transition = '';
+    try { thumb.setPointerCapture(e.pointerId); } catch { /* ignora */ }
   });
+
+  thumb.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    dx = Math.max(0, Math.min(maxX, e.clientX - startX));
+    thumb.style.transform = `translate3d(${dx}px, 0, 0)`;
+    lbl.style.opacity = String(Math.max(0, 1 - (dx / maxX) * 1.75));
+  });
+
+  const finish = () => {
+    if (!dragging) return;
+    dragging = false;
+    if (dx >= maxX * 0.82) {
+      haptic('done');
+      if (!locked) {
+        thumb.style.transform = `translate3d(${maxX}px, 0, 0)`;
+        onSlid();
+      } else {
+        snapBack();
+        onSlid();
+      }
+    } else {
+      snapBack();
+    }
+  };
+  thumb.addEventListener('pointerup', finish);
+  thumb.addEventListener('pointercancel', finish);
+}
+
+function closeUnlockUi(wrap) {
+  const slot = wrap.querySelector('[data-runlock]');
+  if (slot) {
+    slot.innerHTML = '';
+    delete slot.dataset.mounted;
+  }
+  wrap.classList.remove('show-unlock');
 }
 
 function renderUnlockUi(wrap, rp, { autoBio = false } = {}) {
@@ -215,7 +539,6 @@ function renderUnlockUi(wrap, rp, { autoBio = false } = {}) {
   if (!slot || slot.dataset.mounted === '1') return;
   slot.dataset.mounted = '1';
   wrap.classList.add('show-unlock');
-  wrap.querySelector('[data-rhint]').textContent = '';
 
   const onSuccess = () => {
     haptic('done');
@@ -229,12 +552,22 @@ function renderUnlockUi(wrap, rp, { autoBio = false } = {}) {
     slot.classList.add('shake');
     if (msgEl) msgEl.textContent = 'Tente novamente';
   };
-  const attachBiometric = () => {
+  const attachFooter = () => {
+    const box = slot.querySelector('.ru-box');
+    if (!box) return;
+    const foot = document.createElement('div');
+    foot.className = 'ru-acts';
+    const cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.className = 'btn ghost small';
+    cancel.textContent = 'Cancelar';
+    cancel.onclick = () => closeUnlockUi(wrap);
+    foot.appendChild(cancel);
+    box.appendChild(foot);
+
     if (!isNative() || rp.biometric === false) return;
     call('LidaRest', 'canBiometric').then((res) => {
       if (!res?.available || !slot.isConnected) return;
-      const box = slot.querySelector('.ru-box');
-      if (!box || box.querySelector('[data-bio]')) return;
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'btn ghost small';
@@ -242,7 +575,7 @@ function renderUnlockUi(wrap, rp, { autoBio = false } = {}) {
       btn.innerHTML = `${icon('fingerprint', 'sm')}Digital`;
       const runBio = () => call('LidaRest', 'authenticateBiometric', { title: 'Lida Launcher', cancel: 'Usar senha' }).then((r) => { if (r?.ok) onSuccess(); }).catch(() => {});
       btn.onclick = runBio;
-      box.appendChild(btn);
+      foot.insertBefore(btn, cancel);
       if (autoBio) runBio();
     }).catch(() => {});
   };
@@ -317,5 +650,5 @@ function renderUnlockUi(wrap, rp, { autoBio = false } = {}) {
       onFail(errEl);
     };
   }
-  attachBiometric();
+  attachFooter();
 }

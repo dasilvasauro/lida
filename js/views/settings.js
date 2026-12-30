@@ -18,7 +18,7 @@ import { connectFiles, reconnectFiles, disconnectFiles, anyFilesProvider } from 
 import { providerName } from '../core/providers.js';
 import { checkUpdate, updaterAvailable } from './update.js';
 import { FLAVOR, isLauncher } from '../flavor.js';
-import { loadRestPrefs, saveRestPrefs, setRestLock, hasRestLockConfigured } from '../core/rest.js';
+import { loadRestPrefs, saveRestPrefs, setRestLock, hasRestLockConfigured, REST_CLOCK_STYLES } from '../core/rest.js';
 import { wellbeingView } from './wellbeing.js';
 import { openExternal } from '../core/net.js';
 import { TONES, TONE_ORDER, MAX_ALARMS, alarmCount, alarmStyle, defaultTone } from '../core/alarms.js';
@@ -568,6 +568,7 @@ function launcherSettingsHtml(gp, rp) {
     <section class="set-group" data-cat="bemestar"><div data-wb-mount></div></section>
 
     <section class="set-group" data-cat="descanso"><h2>Tela de descanso</h2><div class="set-list">
+      <div class="set-row"><span class="grow">Estilo do relógio<small>Você também pode trocar direto na Tela de Descanso</small></span><select data-rs-cstyle aria-label="Estilo do relógio">${REST_CLOCK_STYLES.map(([k, l]) => `<option value="${k}"${(rp.clockStyle || 'digital') === k ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></div>
       <label class="set-row">${icon('moon')}<span class="grow">Modo Cafeína<small>Mantém a tela acesa enquanto a Tela de Descanso está aberta (o botão Power continua bloqueando)</small></span>${toggle('rs-caf', rp.caffeine, 'Modo Cafeína')}</label>
       <div class="set-row"><span class="grow">Escurecer para Always-On<small>Tempo até reduzir o brilho da tela</small></span><select data-rs-dim aria-label="Tempo para escurecer">${[[0, 'Nunca'], [10, '10 s'], [15, '15 s'], [30, '30 s'], [60, '1 min'], [120, '2 min']].map(([v, l]) => `<option value="${v}"${Number(rp.dimAfterSec) === v ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
       <div class="set-row"><span class="grow">Pedir segurança após<small>Mostra o cadeado animado e exige o método abaixo</small></span><select data-rs-lock aria-label="Tempo para bloquear">${[[0, 'Nunca'], [15, '15 s'], [30, '30 s'], [60, '1 min'], [180, '3 min'], [300, '5 min']].map(([v, l]) => `<option value="${v}"${Number(rp.lockAfterSec) === v ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
@@ -636,6 +637,7 @@ function bindLauncherSettings(el, cat, rerender) {
   el.querySelector('[data-ln-pages]')?.addEventListener('click', () => app.actions.openPageOrganizer?.());
   el.querySelector('[data-ln-onboard]')?.addEventListener('click', () => app.actions.openOnboarding?.());
 
+  el.querySelector('[data-rs-cstyle]')?.addEventListener('change', (e) => saveRestPrefs({ clockStyle: e.target.value }));
   el.querySelector('[data-rs-caf]')?.addEventListener('change', (e) => saveRestPrefs({ caffeine: e.target.checked }));
   el.querySelector('[data-rs-dim]')?.addEventListener('change', (e) => saveRestPrefs({ dimAfterSec: Number(e.target.value) }));
   el.querySelector('[data-rs-lock]')?.addEventListener('change', (e) => saveRestPrefs({ lockAfterSec: Number(e.target.value) }));

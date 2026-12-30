@@ -20,7 +20,7 @@ const { parseNatural, normalizeSpokenPt, createDictionary, setAlias, removeAlias
 const { evalCalc, stopwatchTotalMs, fmtMs, defaultPomo, nextPomoPhase, loadStandaloneAlarms, saveStandaloneAlarms, createAlarm, fmtAlarmTime } = await import('../js/core/toolkit.js');
 const { defaultAppsConfig, addPinnedApp, removePinnedApp, renameAppAlias, createFolder, moveAppToFolder, deleteFolder, groupedApps, displayAppName } = await import('../js/core/launcher-apps.js');
 const { defaultRule, computeDimState, isInSchedule, isStrictActive, MAX_DIM_ALPHA } = await import('../js/core/wellbeing.js');
-const { defaultRestPrefs, validateRestSecret, setRestLock, verifyRestSecret, hasRestLockConfigured } = await import('../js/core/rest.js');
+const { defaultRestPrefs, REST_CLOCK_STYLES, timeInWordsPt, validateRestSecret, setRestLock, verifyRestSecret, hasRestLockConfigured } = await import('../js/core/rest.js');
 
 test('flavor: helpers do Launcher preservam comportamento padrão', () => {
   assert.equal(typeof FLAVOR, 'string');
@@ -133,13 +133,24 @@ test('wellbeing: escurecimento gradual, bloqueio, agenda e modo estrito', () => 
   assert.equal(isStrictActive({ strictModeUntil: Date.now() + 5000 }), true);
 });
 
-test('rest: segurança independente (PIN 4–8, 3x3, senha longa e padrões)', async () => {
+test('rest: estilos de relógio, hora escrita em PT e segurança independente', async () => {
   localStorage.clear();
   const defs = defaultRestPrefs();
   assert.equal(defs.biometric, true);
   assert.equal(defs.lockOnScreenWake, false);
   assert.equal(defs.blurPhoto, false);
   assert.equal(defs.doubleTapRest, true);
+  assert.equal(defs.clockStyle, 'digital');
+  assert.equal(REST_CLOCK_STYLES.length, 6);
+
+  assert.equal(timeInWordsPt(0, 0).main, 'meia-noite em ponto');
+  assert.equal(timeInWordsPt(2, 41).main, 'duas e quarenta e um');
+  assert.equal(timeInWordsPt(2, 41).period, 'da madrugada');
+  assert.equal(timeInWordsPt(12, 30).main, 'meio-dia e meia');
+  assert.equal(timeInWordsPt(14, 45).main, 'quinze para as três');
+  assert.equal(timeInWordsPt(14, 45).period, 'da tarde');
+  assert.equal(timeInWordsPt(20, 5).main, 'oito e cinco');
+  assert.equal(timeInWordsPt(20, 5).period, 'da noite');
 
   assert.equal(validateRestSecret('pin', '12').ok, false);
   assert.equal(validateRestSecret('pin', '12345678').ok, true);

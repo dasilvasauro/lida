@@ -3,8 +3,19 @@
 //   - PIN de 4 a 8 dígitos (teclado próprio na tela)
 //   - Sequência de quadrados 3x3
 //   - Senha longa digitada
-//   - Modo Cafeína (manter tela ligada) e Always-On escurecido após alguns segundos
+//   - Biometria (digital) opcional
+//   - 6 estilos de relógio (Digital, Analógico, Retrô, Escrito, Lidinho, Pop divertido)
+//   - Modo Cafeína (manter tela ligada), Always-On escurecido e fullscreen automático
 const KEY = 'lida.rest.prefs.v1';
+
+export const REST_CLOCK_STYLES = [
+  ['digital', 'Digital'],
+  ['analog', 'Analógico'],
+  ['retro', 'Retrô'],
+  ['written', 'Escrito'],
+  ['lidinho', 'Lidinho'],
+  ['pop', 'Pop divertido'],
+];
 
 export function defaultRestPrefs() {
   return {
@@ -19,7 +30,54 @@ export function defaultRestPrefs() {
     lockOnScreenWake: false, // opcional: ao religar a tela, abre a Tela de Descanso bloqueada
     blurPhoto: false, // por padrão a foto da Tela de Descanso aparece nítida, sem desfoque
     doubleTapRest: true, // dois toques em área vazia da tela inicial abrem o Descanso
+    clockStyle: 'digital', // 'digital' | 'analog' | 'retro' | 'written' | 'lidinho' | 'pop'
   };
+}
+
+const HOUR_WORDS_PT = [
+  'meia-noite', 'uma', 'duas', 'três', 'quatro', 'cinco',
+  'seis', 'sete', 'oito', 'nove', 'dez', 'onze', 'meio-dia',
+];
+const NUM_0_19_PT = [
+  'zero', 'um', 'dois', 'três', 'quatro', 'cinco', 'seis', 'sete', 'oito', 'nove',
+  'dez', 'onze', 'doze', 'treze', 'quatorze', 'quinze', 'dezesseis', 'dezessete', 'dezoito', 'dezenove',
+];
+const TENS_PT = ['', '', 'vinte', 'trinta', 'quarenta', 'cinquenta'];
+
+function minWordPt(m) {
+  const n = Math.max(0, Math.min(59, Math.floor(Number(m) || 0)));
+  if (n < 20) return NUM_0_19_PT[n];
+  const t = Math.floor(n / 10);
+  const u = n % 10;
+  return u === 0 ? TENS_PT[t] : `${TENS_PT[t]} e ${NUM_0_19_PT[u]}`;
+}
+
+function nextHourPhrasePt(h24) {
+  const nh = (h24 + 1) % 24;
+  if (nh === 0) return 'a meia-noite';
+  if (nh === 12) return 'o meio-dia';
+  const h12 = nh % 12;
+  if (h12 === 1) return 'a uma';
+  return `as ${HOUR_WORDS_PT[h12]}`;
+}
+
+export function timeInWordsPt(hours, minutes) {
+  const h = ((Math.floor(Number(hours) || 0) % 24) + 24) % 24;
+  const m = ((Math.floor(Number(minutes) || 0) % 60) + 60) % 60;
+  const isSpecial = h === 0 || h === 12;
+  const hWord = h === 0 ? 'meia-noite' : h === 12 ? 'meio-dia' : HOUR_WORDS_PT[h % 12];
+  const period = isSpecial ? '' : h < 6 ? 'da madrugada' : h < 12 ? 'da manhã' : h < 18 ? 'da tarde' : 'da noite';
+
+  if (m === 0) return { main: `${hWord} em ponto`, period };
+  if (m === 15) return { main: `${hWord} e quinze`, period };
+  if (m === 30) return { main: `${hWord} e meia`, period };
+  if (m === 45 || m === 50 || m === 55) {
+    const nh = (h + 1) % 24;
+    const nPeriod = nh === 0 || nh === 12 ? '' : nh < 6 ? 'da madrugada' : nh < 12 ? 'da manhã' : nh < 18 ? 'da tarde' : 'da noite';
+    const rem = m === 45 ? 'quinze' : m === 50 ? 'dez' : 'cinco';
+    return { main: `${rem} para ${nextHourPhrasePt(h)}`, period: nPeriod };
+  }
+  return { main: `${hWord} e ${minWordPt(m)}`, period };
 }
 
 export function loadRestPrefs() {
