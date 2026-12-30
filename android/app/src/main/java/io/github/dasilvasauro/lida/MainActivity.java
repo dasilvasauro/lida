@@ -34,6 +34,13 @@ public class MainActivity extends BridgeActivity {
         super.onCreate(savedInstanceState);
 
         if (isLauncherFlavor()) {
+            // Garante barras de sistema pretas/transparentes (nunca cinza) desde o primeiro quadro
+            getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+            getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS);
+            getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION);
+            getWindow().setStatusBarColor(android.graphics.Color.BLACK);
+            getWindow().setNavigationBarColor(android.graphics.Color.BLACK);
+
             // Remove barras de rolagem nativas da WebView (principalmente abaixo dos indicator dots)
             if (bridge != null && bridge.getWebView() != null) {
                 View wv = bridge.getWebView();

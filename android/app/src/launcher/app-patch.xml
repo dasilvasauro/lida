@@ -11,6 +11,13 @@
                 android:resource="@xml/wellbeing_accessibility_config" />
         </service>
 
+        <activity
+            android:name=".WidgetBindActivity"
+            android:exported="false"
+            android:launchMode="standard"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <receiver
             android:name=".LidaDeviceAdminReceiver"
             android:exported="true"

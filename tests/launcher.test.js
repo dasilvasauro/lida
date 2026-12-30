@@ -19,7 +19,7 @@ const { ALL_PAGES, defaultPagesConfig, movePage, togglePageHidden, activePagesLi
 const { parseNatural, normalizeSpokenPt, createDictionary, setAlias, removeAlias, learnFromTask, rejectSuggestion, listLearnedRules } = await import('../js/core/nlp.js');
 const { evalCalc, stopwatchTotalMs, fmtMs, defaultPomo, nextPomoPhase, loadStandaloneAlarms, saveStandaloneAlarms, createAlarm, fmtAlarmTime } = await import('../js/core/toolkit.js');
 const { defaultAppsConfig, addPinnedApp, removePinnedApp, renameAppAlias, createFolder, moveAppToFolder, deleteFolder, groupedApps, displayAppName } = await import('../js/core/launcher-apps.js');
-const { defaultRule, computeDimState, isInSchedule, isStrictActive, MAX_DIM_ALPHA } = await import('../js/core/wellbeing.js');
+const { defaultRule, defaultTimeControlPrefs, computeDimState, isInSchedule, isStrictActive, MAX_DIM_ALPHA } = await import('../js/core/wellbeing.js');
 const { defaultRestPrefs, REST_CLOCK_STYLES, timeInWordsPt, validateRestSecret, setRestLock, verifyRestSecret, hasRestLockConfigured } = await import('../js/core/rest.js');
 
 test('flavor: helpers do Launcher preservam comportamento padrão', () => {
@@ -131,6 +131,11 @@ test('wellbeing: escurecimento gradual, bloqueio, agenda e modo estrito', () => 
   assert.equal(computeDimState({ sessionElapsedSec: 600, dailyUsedSec: 600, rule }).state, 'blocked');
   assert.equal(isInSchedule([{ start: '23:00', end: '07:00', days: [1] }], new Date('2026-12-08T02:00:00')), true);
   assert.equal(isStrictActive({ strictModeUntil: Date.now() + 5000 }), true);
+  assert.equal(rule.displayMode, 'default');
+  const tc = defaultTimeControlPrefs();
+  assert.equal(tc.enabled, true);
+  assert.equal(tc.useAsNotificationChannel, true);
+  assert.equal(tc.defaultDisplayMode, 'remaining');
 });
 
 test('rest: estilos de relógio, hora escrita em PT e segurança independente', async () => {
@@ -141,7 +146,8 @@ test('rest: estilos de relógio, hora escrita em PT e segurança independente', 
   assert.equal(defs.blurPhoto, false);
   assert.equal(defs.doubleTapRest, true);
   assert.equal(defs.clockStyle, 'digital');
-  assert.equal(REST_CLOCK_STYLES.length, 6);
+  assert.equal(defs.aodBrightnessMode, 'sensor');
+  assert.equal(REST_CLOCK_STYLES.length, 10);
 
   assert.equal(timeInWordsPt(0, 0).main, 'meia-noite em ponto');
   assert.equal(timeInWordsPt(2, 41).main, 'duas e quarenta e um');

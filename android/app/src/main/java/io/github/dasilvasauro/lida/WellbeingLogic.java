@@ -2,39 +2,52 @@ package io.github.dasilvasauro.lida;
 
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * Lógica pura de Bem-estar Digital (testável em JUnit sem emulador):
- * - Escurecimento gradual (0.0 -> 0.92)
+ * - Escurecimento gradual em vinheta (0.0 -> 0.92)
  * - Limites diários e por sessão com tolerância de 15s contra saída rápida
  * - Cooldown pós-bloqueio e janelas de horário bloqueado
  * - Filtro de pacotes transitórios (teclado Samsung / SystemUI / One UI Edge)
  * - Detecção de telas sensíveis de Configurações (Settings Guard)
+ * - Bloqueio hardened e inalterável de termos adultos / pornografia (com exceções para WhatsApp e YouTube)
  */
 public final class WellbeingLogic {
 
     public static final float MAX_DIM_ALPHA = 0.92f;
     public static final long SESSION_GRACE_MS = 15_000L;
+    public static final long ADULT_BLOCK_COOLDOWN_MS = 15L * 60L * 1000L;
 
     public static final class Rule {
         public final String packageName;
+        public final String label;
         public final int dailyLimitMin;
         public final int sessionLimitMin;
         public final boolean dimEnabled;
         public final int dimDurationSec;
         public final int cooldownMin;
         public final boolean enabled;
+        public final String displayMode; // default | elapsed | remaining | until_dim | hidden
 
         public Rule(String packageName, int dailyLimitMin, int sessionLimitMin,
                     boolean dimEnabled, int dimDurationSec, int cooldownMin, boolean enabled) {
+            this(packageName, packageName, dailyLimitMin, sessionLimitMin, dimEnabled, dimDurationSec, cooldownMin, enabled, "default");
+        }
+
+        public Rule(String packageName, String label, int dailyLimitMin, int sessionLimitMin,
+                    boolean dimEnabled, int dimDurationSec, int cooldownMin, boolean enabled, String displayMode) {
             this.packageName = packageName;
+            this.label = (label != null && !label.isEmpty()) ? label : packageName;
             this.dailyLimitMin = dailyLimitMin;
             this.sessionLimitMin = sessionLimitMin;
             this.dimEnabled = dimEnabled;
             this.dimDurationSec = Math.max(5, dimDurationSec);
             this.cooldownMin = Math.max(1, cooldownMin);
             this.enabled = enabled;
+            this.displayMode = (displayMode != null && !displayMode.isEmpty()) ? displayMode : "default";
         }
     }
 
@@ -71,6 +84,34 @@ public final class WellbeingLogic {
             "com.sec.android.app.soundalive"
     ));
 
+    private static final Set<String> ADULT_FILTER_EXEMPT_PACKAGES = new HashSet<>(Arrays.asList(
+            "com.whatsapp",
+            "com.whatsapp.w4b",
+            "com.google.android.youtube",
+            "com.google.android.apps.youtube.music",
+            "io.github.dasilvasauro.lida.launcher",
+            "io.github.dasilvasauro.lida",
+            "io.github.dasilvasauro.lida.libre",
+            "com.android.settings",
+            "com.samsung.android.settings",
+            "com.samsung.android.incallui",
+            "com.samsung.android.dialer",
+            "com.google.android.dialer"
+    ));
+
+    private static final Pattern ADULT_TERM_PATTERN = Pattern.compile(
+            "(?<![a-z0-9])(xxx|porn|porno|pornografia|pornography|eporner|milftoon|xvideos|pornhub|xhamster|xnxx|redtube|youporn|spankbang|brazzers|chaturbate|stripchat|livejasmin|bongacams|onlyfans|fansly|nhentai|rule34|hentai|fapello|erome|motherless|tube8|beeg|hqporner|daftsex|sxyprn|javhd)(?![a-z0-9])",
+            Pattern.CASE_INSENSITIVE
+    );
+
+    private static final String[] ADULT_DOMAIN_SUBSTRINGS = new String[] {
+            "pornhub.", "xvideos.", "xhamster.", "eporner.", "milftoon.", "xnxx.",
+            "redtube.", "youporn.", "spankbang.", "chaturbate.", "stripchat.",
+            "livejasmin.", "bongacams.", "onlyfans.", "fansly.", "nhentai.",
+            "rule34.", "fapello.", "erome.", "hqporner.", "daftsex.", "sxyprn.",
+            "tube8.", "motherless.", "brazzers."
+    };
+
     private static final Set<String> SENSITIVE_SETTINGS_CLASSES = new HashSet<>(Arrays.asList(
             "com.android.settings.applications.InstalledAppDetails",
             "com.android.settings.applications.appinfo.AppInfoDashboardActivity",
@@ -96,6 +137,21 @@ public final class WellbeingLogic {
         if (packageName == null || packageName.isEmpty()) return true;
         if (TRANSIENT_SYSTEM_PACKAGES.contains(packageName)) return true;
         return activeImePackages != null && activeImePackages.contains(packageName);
+    }
+
+    public static boolean isAdultFilterExempt(String packageName, Set<String> activeImePackages) {
+        if (packageName == null || packageName.isEmpty()) return true;
+        if (ADULT_FILTER_EXEMPT_PACKAGES.contains(packageName)) return true;
+        return isTransientSystemPackage(packageName, activeImePackages);
+    }
+
+    public static boolean containsBlockedAdultTerm(String text) {
+        if (text == null || text.isEmpty()) return false;
+        String lower = text.toLowerCase(Locale.ROOT);
+        for (String sub : ADULT_DOMAIN_SUBSTRINGS) {
+            if (lower.contains(sub)) return true;
+        }
+        return ADULT_TERM_PATTERN.matcher(lower).find();
     }
 
     public static DimResult computeDimState(
@@ -158,7 +214,7 @@ public final class WellbeingLogic {
         if (packageName.contains("packageinstaller")) return true;
         if (className == null) return false;
         if (SENSITIVE_SETTINGS_CLASSES.contains(className)) return true;
-        String lower = className.toLowerCase();
+        String lower = className.toLowerCase(Locale.ROOT);
         return lower.contains("accessibility")
                 || lower.contains("deviceadmin")
                 || lower.contains("appinfo")

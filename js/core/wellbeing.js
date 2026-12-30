@@ -16,7 +16,30 @@ export function defaultRule(packageName, label = '') {
     cooldownMin: 15,
     schedules: [],
     enabled: true,
+    displayMode: 'default', // 'default' | 'elapsed' | 'remaining' | 'until_dim' | 'hidden'
   };
+}
+
+const TC_KEY = 'lida.timecontrol.prefs';
+export function defaultTimeControlPrefs() {
+  return {
+    enabled: true,
+    defaultDisplayMode: 'remaining', // 'elapsed' | 'remaining' | 'until_dim' | 'hidden'
+    showEntrySummary: true,
+    showTaskAlerts: true,
+    useAsNotificationChannel: true,
+  };
+}
+
+export function loadTimeControlPrefs() {
+  try { return { ...defaultTimeControlPrefs(), ...JSON.parse(localStorage.getItem(TC_KEY) || '{}') }; } catch { return defaultTimeControlPrefs(); }
+}
+
+export function saveTimeControlPrefs(patch) {
+  const next = { ...loadTimeControlPrefs(), ...patch };
+  try { localStorage.setItem(TC_KEY, JSON.stringify(next)); } catch { /* ignora */ }
+  syncTimeControlNative({ prefs: next }).catch(() => {});
+  return next;
 }
 
 export function defaultHardening() {
@@ -112,6 +135,12 @@ export function formatDuration(sec) {
 
 export const syncWellbeingNative = (rules = loadWellbeingRules(), hardening = loadHardening()) =>
   isNative() ? call('LidaWellbeing', 'syncRules', { rules, hardening }) : Promise.resolve(null);
+
+export const syncTimeControlNative = ({ prefs = loadTimeControlPrefs(), timers = undefined, scheduledTasks = undefined } = {}) =>
+  isNative() ? call('LidaWellbeing', 'syncTimeControl', { prefs, ...(timers !== undefined ? { timers } : {}), ...(scheduledTasks !== undefined ? { scheduledTasks } : {}) }) : Promise.resolve(null);
+
+export const pushIslandNotification = (payload) =>
+  isNative() ? call('LidaWellbeing', 'pushIslandNotification', payload) : Promise.resolve({ shown: false });
 
 export const previewDimming = (durationSec = 8) =>
   isNative() ? call('LidaWellbeing', 'previewDimming', { durationSec }) : Promise.resolve({ ok: false });

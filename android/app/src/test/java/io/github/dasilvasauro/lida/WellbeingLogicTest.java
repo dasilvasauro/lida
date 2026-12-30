@@ -59,13 +59,9 @@ public class WellbeingLogicTest {
     @Test
     public void testOvernightScheduleAndSettingsGuard() {
         int[] mondayOnly = new int[]{1};
-        // Terça (2) às 02:00 (120 min) ainda pertence à janela iniciada na segunda (1) às 23:00 (1380 min)
         assertTrue(WellbeingLogic.isInSchedule(120, 2, 23 * 60, 7 * 60, mondayOnly));
-        // Terça às 10:00 (600 min) está fora
         assertFalse(WellbeingLogic.isInSchedule(600, 2, 23 * 60, 7 * 60, mondayOnly));
-        // Mesmo dia antes do início está fora
         assertFalse(WellbeingLogic.isInSchedule(120, 1, 23 * 60, 7 * 60, mondayOnly));
-        // Horário igual nunca bloqueia
         assertFalse(WellbeingLogic.isInSchedule(120, 1, 9 * 60, 9 * 60, mondayOnly));
 
         assertTrue(WellbeingLogic.isSensitiveSettingsWindow("com.android.settings", "com.android.settings.accessibility.AccessibilitySettings"));
@@ -82,5 +78,33 @@ public class WellbeingLogicTest {
         assertEquals(WellbeingLogic.DimResult.OK, r.state);
         assertEquals(0f, r.alpha, 0.001f);
         assertFalse(WellbeingLogic.isTransientSystemPackage("com.example.app", Collections.emptySet()));
+    }
+
+    @Test
+    public void testHardenedAdultKeywordFilterAndExemptions() {
+        assertTrue(WellbeingLogic.containsBlockedAdultTerm("xxx videos"));
+        assertTrue(WellbeingLogic.containsBlockedAdultTerm("https://www.pornhub.com/view"));
+        assertTrue(WellbeingLogic.containsBlockedAdultTerm("xvideos.com"));
+        assertTrue(WellbeingLogic.containsBlockedAdultTerm("eporner"));
+        assertTrue(WellbeingLogic.containsBlockedAdultTerm("milftoon"));
+        assertTrue(WellbeingLogic.containsBlockedAdultTerm("xhamster"));
+        assertTrue(WellbeingLogic.containsBlockedAdultTerm("Assistir porno online"));
+        assertTrue(WellbeingLogic.containsBlockedAdultTerm("pornografia"));
+
+        // Não pode gerar falso positivo em palavras normais
+        assertFalse(WellbeingLogic.containsBlockedAdultTerm("forno elétrico novo"));
+        assertFalse(WellbeingLogic.containsBlockedAdultTerm("reunião na sexta-feira"));
+        assertFalse(WellbeingLogic.containsBlockedAdultTerm("comprar pão e leite"));
+
+        // WhatsApp, YouTube e o próprio Lida são sempre isentos
+        Set<String> imes = Collections.emptySet();
+        assertTrue(WellbeingLogic.isAdultFilterExempt("com.whatsapp", imes));
+        assertTrue(WellbeingLogic.isAdultFilterExempt("com.whatsapp.w4b", imes));
+        assertTrue(WellbeingLogic.isAdultFilterExempt("com.google.android.youtube", imes));
+        assertTrue(WellbeingLogic.isAdultFilterExempt("io.github.dasilvasauro.lida.launcher", imes));
+
+        // Navegadores comuns NÃO são isentos
+        assertFalse(WellbeingLogic.isAdultFilterExempt("com.android.chrome", imes));
+        assertFalse(WellbeingLogic.isAdultFilterExempt("com.sec.android.app.sbrowser", imes));
     }
 }

@@ -15,6 +15,10 @@ export const REST_CLOCK_STYLES = [
   ['written', 'Escrito'],
   ['lidinho', 'Lidinho'],
   ['pop', 'Pop divertido'],
+  ['standby_float', 'StandBy · Float'],
+  ['standby_flip', 'StandBy · Flip'],
+  ['standby_solar', 'StandBy · Solar'],
+  ['standby_duo', 'StandBy · Duo'],
 ];
 
 export function defaultRestPrefs() {
@@ -30,7 +34,9 @@ export function defaultRestPrefs() {
     lockOnScreenWake: false, // opcional: ao religar a tela, abre a Tela de Descanso bloqueada
     blurPhoto: false, // por padrão a foto da Tela de Descanso aparece nítida, sem desfoque
     doubleTapRest: true, // dois toques em área vazia da tela inicial abrem o Descanso
-    clockStyle: 'digital', // 'digital' | 'analog' | 'retro' | 'written' | 'lidinho' | 'pop'
+    clockStyle: 'digital', // estilo do relógio
+    aodBrightnessMode: 'sensor', // 'sensor' | 'system' | 'manual'
+    aodBrightnessPct: 15, // usado quando aodBrightnessMode === 'manual'
   };
 }
 

@@ -1,6 +1,12 @@
 package io.github.dasilvasauro.lida;
 
 import android.app.Activity;
+import android.content.Context;
+import android.graphics.Color;
+import android.hardware.Sensor;
+import android.hardware.SensorEvent;
+import android.hardware.SensorEventListener;
+import android.hardware.SensorManager;
 import android.os.Build;
 import android.view.View;
 import android.view.Window;
@@ -22,37 +28,44 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Controle nativo da Tela de Descanso:
- * - Fullscreen imersivo automático (oculta barra de status e barra de navegação)
- * - Modo Cafeína (manter tela ligada) + Always-On com brilho reduzido
+ * - Fullscreen imersivo automático (oculta status bar e nav bar e restaura cor preta/transparente sem cinza!)
+ * - Modo Cafeína + Always-On com brilho manual, do sistema (auto-brilho Android) ou sensor de luminosidade
  * - Biometria (digital) opcional
  */
 @CapacitorPlugin(name = "LidaRest")
 public class LidaRestPlugin extends Plugin {
 
+    private static SensorManager sensorManager;
+    private static SensorEventListener lightListener;
+    private static float smoothedBrightness = -1f;
+
     @PluginMethod
     public void setKeepAwake(PluginCall call) {
         boolean awake = call.getBoolean("awake", false);
         boolean dim = call.getBoolean("dimScreen", false);
-        float brightness = call.getFloat("brightness", 0.04f);
+        float brightness = call.getFloat("brightness", 0.15f);
+        String brightnessMode = call.getString("brightnessMode", "manual"); // sensor | system | manual
         boolean fullscreen = call.getBoolean("fullscreen", false);
+        String statusBarColor = call.getString("statusBarColor", "#000000");
         Activity act = getActivity();
         if (act == null) {
             call.resolve();
             return;
         }
-        act.runOnUiThread(() -> applyWindowFlags(act, awake, dim, brightness, fullscreen));
+        act.runOnUiThread(() -> applyWindowFlags(act, awake, dim, brightness, brightnessMode, fullscreen, statusBarColor));
         call.resolve();
     }
 
     @PluginMethod
     public void setFullscreen(PluginCall call) {
         boolean fullscreen = call.getBoolean("fullscreen", false);
+        String statusBarColor = call.getString("statusBarColor", "#000000");
         Activity act = getActivity();
         if (act == null) {
             call.resolve();
             return;
         }
-        act.runOnUiThread(() -> applyFullscreen(act, fullscreen));
+        act.runOnUiThread(() -> applyFullscreen(act, fullscreen, statusBarColor));
         call.resolve();
     }
 
@@ -122,30 +135,99 @@ public class LidaRestPlugin extends Plugin {
     }
 
     public static void applyWindowFlags(Activity act, boolean awake, boolean dim, float brightness) {
-        applyWindowFlags(act, awake, dim, brightness, false);
+        applyWindowFlags(act, awake, dim, brightness, "manual", false, "#000000");
     }
 
     public static void applyWindowFlags(Activity act, boolean awake, boolean dim, float brightness, boolean fullscreen) {
+        applyWindowFlags(act, awake, dim, brightness, "manual", fullscreen, "#000000");
+    }
+
+    public static void applyWindowFlags(
+            Activity act, boolean awake, boolean dim, float brightness,
+            String brightnessMode, boolean fullscreen, String statusBarColor) {
         try {
             Window window = act.getWindow();
-            if (awake) {
-                window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-            } else {
-                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-            }
+            if (awake) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+
             WindowManager.LayoutParams lp = window.getAttributes();
             if (dim) {
-                lp.screenBrightness = Math.max(0.01f, Math.min(1f, brightness));
+                if ("system".equals(brightnessMode)) {
+                    stopLightSensor();
+                    lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
+                    window.setAttributes(lp);
+                } else if ("sensor".equals(brightnessMode)) {
+                    startLightSensor(act);
+                } else {
+                    stopLightSensor();
+                    lp.screenBrightness = Math.max(0.01f, Math.min(1f, brightness));
+                    window.setAttributes(lp);
+                }
             } else {
+                stopLightSensor();
                 lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
+                window.setAttributes(lp);
             }
-            window.setAttributes(lp);
-            applyFullscreen(act, fullscreen);
+            applyFullscreen(act, fullscreen, statusBarColor);
         } catch (Exception ignored) {}
     }
 
+    private static float luxToBrightness(float lux) {
+        if (lux < 5f) return 0.02f;
+        if (lux < 50f) return 0.08f;
+        if (lux < 400f) return 0.22f;
+        if (lux < 2500f) return 0.50f;
+        return 0.88f;
+    }
+
+    private static void startLightSensor(Activity act) {
+        if (lightListener != null) return;
+        try {
+            sensorManager = (SensorManager) act.getSystemService(Context.SENSOR_SERVICE);
+            if (sensorManager == null) return;
+            Sensor light = sensorManager.getDefaultSensor(Sensor.TYPE_LIGHT);
+            if (light == null) {
+                // Sem sensor: cai para brilho automático do sistema
+                WindowManager.LayoutParams lp = act.getWindow().getAttributes();
+                lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
+                act.getWindow().setAttributes(lp);
+                return;
+            }
+            smoothedBrightness = -1f;
+            lightListener = new SensorEventListener() {
+                @Override
+                public void onSensorChanged(SensorEvent event) {
+                    if (event == null || event.values == null || event.values.length == 0) return;
+                    float target = luxToBrightness(event.values[0]);
+                    if (smoothedBrightness < 0f) smoothedBrightness = target;
+                    else smoothedBrightness = smoothedBrightness + (target - smoothedBrightness) * 0.25f;
+                    final float val = Math.max(0.02f, Math.min(1f, smoothedBrightness));
+                    act.runOnUiThread(() -> {
+                        try {
+                            WindowManager.LayoutParams lp = act.getWindow().getAttributes();
+                            lp.screenBrightness = val;
+                            act.getWindow().setAttributes(lp);
+                        } catch (Exception ignored) {}
+                    });
+                }
+                @Override public void onAccuracyChanged(Sensor sensor, int accuracy) {}
+            };
+            sensorManager.registerListener(lightListener, light, SensorManager.SENSOR_DELAY_NORMAL);
+        } catch (Exception ignored) {
+            stopLightSensor();
+        }
+    }
+
+    public static void stopLightSensor() {
+        if (sensorManager != null && lightListener != null) {
+            try { sensorManager.unregisterListener(lightListener); } catch (Exception ignored) {}
+        }
+        lightListener = null;
+        smoothedBrightness = -1f;
+    }
+
     @SuppressWarnings("deprecation")
-    public static void applyFullscreen(Activity act, boolean fullscreen) {
+    public static void applyFullscreen(Activity act, boolean fullscreen, String statusBarColor) {
         try {
             Window window = act.getWindow();
             View decor = window.getDecorView();
@@ -171,10 +253,22 @@ public class LidaRestPlugin extends Plugin {
                 if (Build.VERSION.SDK_INT >= 28) {
                     lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT;
                 }
+                window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+                window.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS);
+                window.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION);
+                boolean hasWp = (lp.flags & WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER) != 0;
+                int restored = Color.BLACK;
+                if (hasWp) {
+                    restored = Color.TRANSPARENT;
+                } else if (statusBarColor != null && !statusBarColor.isEmpty()) {
+                    try { restored = Color.parseColor(statusBarColor); } catch (Exception ignored) {}
+                }
+                window.setStatusBarColor(restored);
+                window.setNavigationBarColor(restored);
                 if (ic != null) {
                     ic.show(WindowInsetsCompat.Type.systemBars());
                 }
-                decor.setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
+                decor.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
             }
             window.setAttributes(lp);
         } catch (Exception ignored) {}

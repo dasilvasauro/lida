@@ -12,7 +12,9 @@ import { applyGlassPrefs, storedGlassPrefs, saveGlassPrefs, WALLPAPER_PRESETS } 
 import { moodSrc, streakPill, bindStreak } from './streak.js';
 import { parseNatural, loadDictionary, saveDictionary, learnFromTask, rejectSuggestion, setAlias, removeAlias, listLearnedRules, describeAliasRule } from '../core/nlp.js';
 import { getCachedWeather, fetchWeather, getWeatherPrefs, setWeatherPrefs, searchCity } from '../core/weather.js';
-import { getUsageStats, formatDuration } from '../core/wellbeing.js';
+import { getUsageStats, formatDuration, syncTimeControlNative, syncWellbeingNative } from '../core/wellbeing.js';
+import { pomoState, taskTimer } from './focus.js';
+import { loadPomo, loadTimers, loadStopwatch } from '../core/toolkit.js';
 import { loadPagesConfig, savePagesConfig, activePagesList, movePage, togglePageHidden, ALL_PAGES } from '../core/launcher-pages.js';
 import { openRestScreen, isRestOpen, setRestWallpaperUrl } from './rest.js';
 import { loadRestPrefs, hasRestLockConfigured } from '../core/rest.js';
@@ -128,8 +130,12 @@ export function launcherOpenOverlay(routeId, cat = '') {
 
 export function closeOverlay() {
   const ov = document.getElementById('ln-overlay');
-  if (!ov || ov.hidden) return false;
   activeOverlay = null;
+  if (settingsView?.cat) settingsView.cat = '';
+  if (location.hash.startsWith('#ajustes') || location.hash === '#bem-estar') {
+    history.replaceState(null, '', '#hoje');
+  }
+  if (!ov || ov.hidden) return false;
   ov.hidden = true;
   syncWidgets();
   return true;
@@ -349,12 +355,54 @@ export async function saveCustomWallpaper(dataUrl) {
   await applyLauncherBackground();
 }
 
+/* ---------- Sincroniza "Controle de Tempo" (Dynamic Island) ---------- */
+function syncIslandState() {
+  if (!isNative()) return;
+  try {
+    const S = P();
+    const todayIso = today();
+    const scheduledTasks = (S.task || [])
+      .filter((t) => !t.done && !t.failed && !t.archived && t.due === todayIso && t.time)
+      .slice(0, 30)
+      .map((t) => ({ id: t.id, title: t.title, due: t.due, time: t.time }));
+
+    const timers = [];
+    const tt = taskTimer();
+    if (tt?.taskId && tt.running && tt.endsAt) {
+      const tk = S.byId.get(tt.taskId);
+      timers.push({ kind: 'focus', label: tk?.title || 'Foco', endsAt: tt.endsAt, totalMs: Math.max(1000, (tt.total || 1800) * 1000) });
+    }
+    const ps = pomoState();
+    if (ps?.running && ps.endsAt) {
+      const totalMs = Math.max(1000, (ps.mode === 'focus' ? ps.focusMin : ps.breakMin) * 60000);
+      timers.push({ kind: 'pomo', label: ps.mode === 'focus' ? 'Foco' : 'Pausa', endsAt: ps.endsAt, totalMs });
+    }
+    const tkP = loadPomo();
+    if (tkP?.running && tkP.endsAt) {
+      const totalMs = Math.max(1000, (tkP.phase === 'work' ? tkP.workMin : tkP.phase === 'long' ? tkP.longMin : tkP.shortMin) * 60000);
+      timers.push({ kind: 'pomo', label: tkP.phase === 'work' ? 'Pomodoro' : 'Pausa', endsAt: tkP.endsAt, totalMs });
+    }
+    for (const tm of loadTimers()) {
+      if (tm?.running && tm.endsAt) {
+        timers.push({ kind: 'timer', label: tm.label || 'Timer', endsAt: tm.endsAt, totalMs: Math.max(1000, tm.durationMs || 60000) });
+      }
+    }
+    const sw = loadStopwatch();
+    if (sw?.running && sw.startedAt != null) {
+      timers.push({ kind: 'timer', label: 'Cronômetro', startedAt: sw.startedAt - (sw.elapsedMs || 0) });
+    }
+    syncTimeControlNative({ timers, scheduledTasks }).catch(() => {});
+  } catch { /* ignora */ }
+}
+
 /* ---------- Dados ambientais ---------- */
 async function refreshAmbientData() {
   const jobs = [fetchWeather().then((w) => { if (w) weatherData = w; }).catch(() => {})];
   if (isNative()) {
     jobs.push(call('LidaCalendar', 'getEvents', { days: 14 }).then((r) => { if (Array.isArray(r?.events)) nativeEvents = r.events; }).catch(() => {}));
     jobs.push(getUsageStats({ days: 1 }).then((st) => { screenTimeMs = st?.totalMs || 0; }).catch(() => {}));
+    syncWellbeingNative().catch(() => {});
+    syncIslandState();
   }
   await Promise.all(jobs);
   paintHome();
@@ -445,6 +493,30 @@ export function mountLauncherShell() {
 
   if (!globalBound) {
     globalBound = true;
+    // Delegação global no Launcher: garante que Ajustes nunca trave mesmo com hash repetido
+    document.addEventListener('click', (e) => {
+      if (!document.body.classList.contains('is-launcher')) return;
+      const setBtn = e.target.closest?.('[data-ln-settings]');
+      if (setBtn) {
+        e.preventDefault();
+        history.replaceState(null, '', '#ajustes');
+        launcherOpenOverlay('ajustes', '');
+        return;
+      }
+      const a = e.target.closest?.('a[href^="#ajustes"], a[href="#bem-estar"]');
+      if (a) {
+        const href = a.getAttribute('href') || '';
+        e.preventDefault();
+        if (href === '#bem-estar') {
+          history.replaceState(null, '', '#bem-estar');
+          launcherOpenOverlay('bem-estar');
+        } else {
+          const m = href.match(/^#ajustes(?:-([a-z]+))?$/);
+          history.replaceState(null, '', href);
+          launcherOpenOverlay('ajustes', m?.[1] || '');
+        }
+      }
+    });
     window.addEventListener('lida:achievement', (e) => showAchievement(e.detail || {}));
     window.addEventListener('lida:home', () => { launcherCloseAppsDrawer(); closeOverlay(); launcherGoTo(getHomeIndex()); });
     window.addEventListener('lida:close-apps', () => launcherCloseAppsDrawer());
@@ -525,6 +597,7 @@ export function renderAllLauncherPages() {
 
 export function rerenderLauncherDynamic() {
   paintHome();
+  syncIslandState();
   const views = getPageViews();
   for (const id of ['planejar', 'habitos', 'loja', 'hub', 'eu']) {
     const target = document.querySelector(`[data-inner="${id}"]`);
@@ -691,7 +764,11 @@ function paintHome() {
   bindTasks(el);
   bindStreak(el);
   bindHomeGestures(el);
-  el.querySelector('[data-ln-settings]').onclick = () => { location.hash = 'ajustes'; };
+  el.querySelector('[data-ln-settings]').onclick = (e) => {
+    e.preventDefault();
+    history.replaceState(null, '', '#ajustes');
+    launcherOpenOverlay('ajustes', '');
+  };
   el.querySelector('[data-ln-weather]').onclick = () => openWeatherSheet();
   el.querySelector('[data-ln-wb]')?.addEventListener('click', () => { location.hash = 'ajustes-bemestar'; });
   el.querySelector('[data-ln-flow]').onclick = () => openFlowSetup();

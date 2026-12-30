@@ -100,6 +100,27 @@ public class LidaWidgetHostPlugin extends Plugin {
         activeInstance = null;
     }
 
+    static AppWidgetHost getHost() {
+        return widgetHost;
+    }
+
+    static AppWidgetProviderInfo getPendingInfo() {
+        return pendingInfo;
+    }
+
+    public static void onBindFlowFinished(Activity act, boolean ok, int id, AppWidgetProviderInfo info) {
+        if (ok && id != -1 && info != null) {
+            finalizeAddWidget(act, id, info);
+        } else {
+            cleanupPending();
+            if (activeInstance != null) {
+                JSObject err = new JSObject();
+                err.put("error", "Não foi possível vincular o widget.");
+                activeInstance.notifyListeners("widgetError", err);
+            }
+        }
+    }
+
     public static boolean handleActivityResult(Activity act, int requestCode, int resultCode, Intent data) {
         if (requestCode != REQ_BIND_WIDGET && requestCode != REQ_CONFIGURE_WIDGET) return false;
         int id = data != null ? data.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, pendingWidgetId) : pendingWidgetId;
@@ -107,7 +128,7 @@ public class LidaWidgetHostPlugin extends Plugin {
             if (resultCode == Activity.RESULT_OK && id != -1 && pendingInfo != null) {
                 continueConfigureOrAdd(act, id, pendingInfo);
             } else {
-                cleanupPending();
+                onBindFlowFinished(act, false, id, pendingInfo);
             }
             return true;
         }
@@ -115,7 +136,7 @@ public class LidaWidgetHostPlugin extends Plugin {
             if (resultCode == Activity.RESULT_OK && id != -1 && pendingInfo != null) {
                 finalizeAddWidget(act, id, pendingInfo);
             } else {
-                cleanupPending();
+                onBindFlowFinished(act, false, id, pendingInfo);
             }
             return true;
         }
@@ -281,19 +302,28 @@ public class LidaWidgetHostPlugin extends Plugin {
         pendingInfo = info;
         boolean bound = false;
         try {
-            bound = widgetManager.bindAppWidgetIdIfAllowed(id, info.provider);
-        } catch (Exception ignored) {}
-        if (bound) {
-            continueConfigureOrAdd(act, id, info);
-        } else {
-            Intent intent = new Intent(AppWidgetManager.ACTION_APPWIDGET_BIND);
-            intent.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id);
-            intent.putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, info.provider);
-            try {
-                act.startActivityForResult(intent, REQ_BIND_WIDGET);
-            } catch (Exception e) {
-                cleanupPending();
+            if (Build.VERSION.SDK_INT >= 21) {
+                bound = widgetManager.bindAppWidgetIdIfAllowed(id, info.getProfile(), info.provider, null);
+            } else {
+                bound = widgetManager.bindAppWidgetIdIfAllowed(id, info.provider);
             }
+        } catch (Exception ignored) {}
+        if (bound && info.configure == null) {
+            finalizeAddWidget(act, id, info);
+            return;
+        }
+        // Sempre usa WidgetBindActivity (launchMode="standard") para evitar falha singleTask no One UI!
+        Intent trampoline = new Intent(act, WidgetBindActivity.class);
+        trampoline.putExtra(WidgetBindActivity.EXTRA_WIDGET_ID, id);
+        trampoline.putExtra(WidgetBindActivity.EXTRA_PROVIDER, info.provider);
+        trampoline.putExtra(WidgetBindActivity.EXTRA_NEEDS_BIND, !bound);
+        if (Build.VERSION.SDK_INT >= 21) {
+            trampoline.putExtra(WidgetBindActivity.EXTRA_PROFILE, info.getProfile());
+        }
+        try {
+            act.startActivity(trampoline);
+        } catch (Exception e) {
+            onBindFlowFinished(act, false, id, info);
         }
     }
 

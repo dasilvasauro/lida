@@ -33,6 +33,7 @@ import { applyAppearance, storedAppearance, applyGlassPrefs, storedGlassPrefs, F
 import { isLauncher } from './flavor.js';
 import { mountLauncherShell, launcherGoTo, launcherOpenOverlay, closeOverlay, launcherHasOverlay, launcherOpenAppsDrawer, launcherCloseAppsDrawer, launcherHasAppsDrawer, rerenderLauncherDynamic } from './views/launcher.js';
 import { isRestOpen } from './views/rest.js';
+import { loadTimeControlPrefs, pushIslandNotification } from './core/wellbeing.js';
 import { icon, initTips, toast, sheet, banner, morph, newTag } from './ui/ui.js';
 import { initPickers } from './ui/pickers.js';
 import { isNative, plugin, call } from './native.js';
@@ -758,8 +759,19 @@ function start() {
   // Ao voltar para o app (ex.: depois de trocar o tema ou fonte do sistema), reaplica.
   plugin('App')?.addListener?.('resume', () => {
     appearance();
-    if (isLauncher()) syncNativeSystemFont();
+    if (isLauncher()) {
+      syncNativeSystemFont();
+      call('LidaWellbeing', 'drainIslandActions').then((r) => {
+        for (const a of r?.actions || []) onNotifyAction(a.action, { taskId: a.taskId });
+      }).catch(() => {});
+    }
   });
+  if (isLauncher()) {
+    window.addEventListener('lida:rest-changed', () => appearance());
+    plugin('LidaWellbeing')?.addListener?.('islandAction', (a) => {
+      if (a?.action) onNotifyAction(a.action, { taskId: a.taskId });
+    });
+  }
   runDay();
 
   // Virada do dia com o app aberto: fecha o dia anterior, redesenha e reagenda.
@@ -814,8 +826,20 @@ async function onNotifyAction(action, extra = {}) {
   }
 }
 
-// Lembrete que chegou com o Lida aberto: aviso no topo com os mesmos botões da notificação.
+// Lembrete que chegou com o Lida aberto: aviso no topo (ou na Ilha "Controle de Tempo" no Launcher).
 function onInApp(w) {
+  if (isLauncher() && isNative() && loadTimeControlPrefs().enabled && loadTimeControlPrefs().useAsNotificationChannel) {
+    const kind = w.actions === 'WATER' ? 'water' : w.route === 'habitos' ? 'habit' : w.actions === 'TASK' ? 'task' : 'focus';
+    pushIslandNotification({
+      key: `notif:${kind}:${w.extra?.taskId || w.title}`,
+      kind,
+      title: w.title || 'Lida',
+      body: w.body || '',
+      actions: w.actions || '',
+      taskId: w.extra?.taskId || '',
+    }).catch(() => {});
+    return;
+  }
   const go = w.route ? () => (location.hash = w.route) : undefined;
   const ic = w.actions === 'WATER' ? 'water' : w.route === 'habitos' ? 'habit' : w.actions === 'TASK' ? 'check' : 'bell';
   const actions =

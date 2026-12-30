@@ -1,13 +1,21 @@
 // Bem-estar Digital & Controle Hardened (acessível direto em Ajustes > Bem-estar).
 import {
   loadWellbeingRules, saveWellbeingRules, loadHardening, saveHardening,
+  loadTimeControlPrefs, saveTimeControlPrefs,
   defaultRule, isStrictActive, formatDuration, getUsageStats, getGuardStatus,
   openPermissionSettings, previewDimming,
 } from '../core/wellbeing.js';
 import { listInstalledApps } from '../core/launcher-apps.js';
 import { esc } from '../lib/util.js';
 import { icon, sheet, toast, bar } from '../ui/ui.js';
-import { isNative } from '../native.js';
+import { isNative, plugin } from '../native.js';
+
+const TC_MODES = [
+  ['elapsed', 'Minutos no app'],
+  ['remaining', 'Tempo restante'],
+  ['until_dim', 'Até escurecer'],
+  ['hidden', 'Oculto'],
+];
 
 export const wellbeingView = {
   title: 'Bem-estar e Limites',
@@ -15,6 +23,7 @@ export const wellbeingView = {
   async render(el) {
     let rules = loadWellbeingRules();
     let hardening = loadHardening();
+    let tc = loadTimeControlPrefs();
     let stats = { totalMs: 0, apps: [] };
     let guard = {};
 
@@ -68,8 +77,20 @@ export const wellbeingView = {
         </section>
 
         <section class="set-group">
+          <h2>Controle de Tempo (Barra Superior)</h2>
+          <div class="set-list">
+            <label class="set-row">${icon('timer')}<span class="grow">Ativar ilha de Controle de Tempo<small>Canto superior esquerdo da barra de status (sem cobrir o relógio)</small></span><span class="toggle"><input type="checkbox" data-tc-on${tc.enabled ? ' checked' : ''}><i></i></span></label>
+            <div class="set-row"><span class="grow">Exibição padrão nos apps<small>Você também pode personalizar por aplicativo</small></span><select data-tc-mode aria-label="Exibição padrão">${TC_MODES.map(([k, l]) => `<option value="${k}"${tc.defaultDisplayMode === k ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
+            <label class="set-row">${icon('info')}<span class="grow">Resumo ao entrar no app<small>Expande rapidamente mostrando o limite da sessão e escurecimento</small></span><span class="toggle"><input type="checkbox" data-tc-entry${tc.showEntrySummary ? ' checked' : ''}><i></i></span></label>
+            <label class="set-row">${icon('upcoming')}<span class="grow">Avisar tarefas agendadas<small>Expande no horário marcado com nome e ações rápidas</small></span><span class="toggle"><input type="checkbox" data-tc-tasks${tc.showTaskAlerts ? ' checked' : ''}><i></i></span></label>
+            <label class="set-row">${icon('bell')}<span class="grow">Canal padrão de notificações do Lida<small>Água, ofensiva, foco e timers ao vivo com swipe horizontal</small></span><span class="toggle"><input type="checkbox" data-tc-notif${tc.useAsNotificationChannel ? ' checked' : ''}><i></i></span></label>
+          </div>
+        </section>
+
+        <section class="set-group">
           <h2>Hardening anti-burla</h2>
           <div class="set-list">
+            <div class="set-row">${icon('shieldLock')}<span class="grow">Filtro permanente de conteúdo adulto<small>Bloqueio embutido e inalterável (WhatsApp e YouTube são isentos)</small></span><span class="badge pos">Ativo</span></div>
             <label class="set-row">${icon('shieldLock')}<span class="grow">Guardar Configurações/Acessibilidade<small>Protege contra desativar durante bloqueio</small></span><span class="toggle"><input type="checkbox" data-h-guard${hardening.blockSettingsGuard ? ' checked' : ''}><i></i></span></label>
             <label class="set-row">${icon('lock')}<span class="grow">Fricção ao editar (${hardening.editFrictionSec}s)<small>Pausa consciente antes de relaxar regras</small></span><span class="toggle"><input type="checkbox" data-h-fric${hardening.editFrictionSec > 0 ? ' checked' : ''}><i></i></span></label>
             <div class="set-row">
@@ -93,8 +114,18 @@ export const wellbeingView = {
         toast('Escurecimento de teste iniciado (8s).');
       };
       el.querySelectorAll('[data-perm]').forEach((b) => {
-        b.onclick = () => { if (isNative()) openPermissionSettings(b.dataset.perm); else toast('Disponível no APK Android.'); };
+        b.onclick = async () => {
+          if (!isNative()) return toast('Disponível no APK Android.');
+          await openPermissionSettings(b.dataset.perm);
+          setTimeout(refreshGuard, 350);
+          setTimeout(refreshGuard, 1000);
+        };
       });
+      el.querySelector('[data-tc-on]')?.addEventListener('change', (e) => { tc = saveTimeControlPrefs({ enabled: e.target.checked }); });
+      el.querySelector('[data-tc-mode]')?.addEventListener('change', (e) => { tc = saveTimeControlPrefs({ defaultDisplayMode: e.target.value }); });
+      el.querySelector('[data-tc-entry]')?.addEventListener('change', (e) => { tc = saveTimeControlPrefs({ showEntrySummary: e.target.checked }); });
+      el.querySelector('[data-tc-tasks]')?.addEventListener('change', (e) => { tc = saveTimeControlPrefs({ showTaskAlerts: e.target.checked }); });
+      el.querySelector('[data-tc-notif]')?.addEventListener('change', (e) => { tc = saveTimeControlPrefs({ useAsNotificationChannel: e.target.checked }); });
       el.querySelector('[data-wb-add]').onclick = () => addRuleSheet(rules, (next) => { rules = saveWellbeingRules(next); paint(); });
       el.querySelectorAll('[data-wb-rule]').forEach((b) => {
         b.onclick = () => {
@@ -121,10 +152,33 @@ export const wellbeingView = {
       });
     };
 
+    const refreshGuard = async () => {
+      if (!isNative() || !el.isConnected) return;
+      try {
+        const next = await getGuardStatus();
+        if (JSON.stringify(next) !== JSON.stringify(guard)) {
+          guard = next;
+          if (el.isConnected) paint();
+        }
+      } catch { /* ignora */ }
+    };
     paint();
     if (isNative()) {
       [stats, guard] = await Promise.all([getUsageStats({ days: 1 }), getGuardStatus()]);
       if (el.isConnected) paint();
+      const onVis = () => {
+        if (!el.isConnected) {
+          document.removeEventListener('visibilitychange', onVis);
+          window.removeEventListener('focus', refreshGuard);
+          clearInterval(poll);
+          return;
+        }
+        if (document.visibilityState === 'visible') refreshGuard();
+      };
+      document.addEventListener('visibilitychange', onVis);
+      window.addEventListener('focus', refreshGuard);
+      plugin('App')?.addListener?.('resume', refreshGuard).catch(() => {});
+      const poll = setInterval(() => { if (!el.isConnected) clearInterval(poll); else refreshGuard(); }, 1200);
     }
   },
 };
@@ -193,6 +247,10 @@ function editRuleSheet(rule, rules, saveFn, isNew = false) {
       <label class="set-row"><span class="grow">Escurecimento gradual</span><span class="toggle"><input type="checkbox" name="dim"${rule.dimEnabled ? ' checked' : ''}><i></i></span></label>
       <label class="field"><span>Duração do escurecimento (s)</span><input name="dimSec" type="number" min="10" max="300" value="${rule.dimDurationSec}"></label>
       <label class="field"><span>Bloqueio após escurecer (min)</span><input name="cool" type="number" min="1" max="240" value="${rule.cooldownMin}"></label>
+      <label class="field"><span>Controle de Tempo neste app</span><select name="dmode">
+        <option value="default"${(rule.displayMode || 'default') === 'default' ? ' selected' : ''}>Usar padrão global</option>
+        ${TC_MODES.map(([k, l]) => `<option value="${k}"${rule.displayMode === k ? ' selected' : ''}>${l}</option>`).join('')}
+      </select></label>
       <label class="set-row"><span class="grow">Bloquear em horário fixo</span><span class="toggle"><input type="checkbox" name="schOn"${sch ? ' checked' : ''}><i></i></span></label>
       <div class="field-row" data-schbox${sch ? '' : ' hidden'}>
         <label class="field"><span>Início do bloqueio</span><input name="schStart" type="time" value="${esc(sch?.start || '23:00')}"></label>
@@ -208,7 +266,7 @@ function editRuleSheet(rule, rules, saveFn, isNew = false) {
       f.onsubmit = (e) => {
         e.preventDefault();
         const schedules = f.schOn.checked ? [{ start: f.schStart.value || '23:00', end: f.schEnd.value || '07:00', days: [0, 1, 2, 3, 4, 5, 6] }] : [];
-        const nextRule = { ...rule, dailyLimitMin: Math.max(0, Number(f.daily.value) || 0), sessionLimitMin: Math.max(0, Number(f.session.value) || 0), dimEnabled: f.dim.checked, dimDurationSec: Math.max(10, Number(f.dimSec.value) || 60), cooldownMin: Math.max(1, Number(f.cool.value) || 15), schedules, enabled: true };
+        const nextRule = { ...rule, dailyLimitMin: Math.max(0, Number(f.daily.value) || 0), sessionLimitMin: Math.max(0, Number(f.session.value) || 0), dimEnabled: f.dim.checked, dimDurationSec: Math.max(10, Number(f.dimSec.value) || 60), cooldownMin: Math.max(1, Number(f.cool.value) || 15), displayMode: f.dmode.value || 'default', schedules, enabled: true };
         saveFn(isNew ? [...rules, nextRule] : rules.map((r) => (r.packageName === rule.packageName ? nextRule : r)));
         close();
         toast('Regra salva.');

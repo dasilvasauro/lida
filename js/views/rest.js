@@ -37,9 +37,18 @@ export function isRestOpen() {
   return !!activeEl;
 }
 
+function currentStatusBarColor() {
+  try {
+    const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+    return /^#[0-9a-f]{3,8}$/i.test(bg) ? bg : '#000000';
+  } catch {
+    return '#000000';
+  }
+}
+
 function setNativeWindow(opts) {
   if (!isNative()) return;
-  call('LidaRest', 'setKeepAwake', opts).catch(() => {});
+  call('LidaRest', 'setKeepAwake', { statusBarColor: currentStatusBarColor(), ...opts }).catch(() => {});
 }
 
 export function closeRestScreen() {
@@ -197,7 +206,13 @@ export function openRestScreen({ startLocked = false } = {}) {
         if (!activeEl) return;
         dimmed = true;
         wrap.classList.add('is-aod');
-        setNativeWindow({ awake: !!rp.caffeine, dimScreen: !!rp.caffeine, brightness: 0.03, fullscreen: true });
+        setNativeWindow({
+          awake: !!rp.caffeine,
+          dimScreen: true,
+          brightnessMode: rp.aodBrightnessMode || 'sensor',
+          brightness: Math.max(0.01, Math.min(1, (Number(rp.aodBrightnessPct) || 15) / 100)),
+          fullscreen: true,
+        });
         driftTimer = setInterval(() => {
           const st = wrap.querySelector('[data-rest-stage]');
           if (st && dimmed) {
@@ -330,6 +345,42 @@ function buildClockMarkup(style, S) {
       <div class="rp-row"><b class="rp-m" data-rm>00</b><span class="rp-s" data-rs>00</span></div>
     </div>`;
   }
+  if (style === 'standby_float') {
+    return `<div class="rc-sb-float"><b class="rsf-h" data-rh>00</b><b class="rsf-m" data-rm>00</b></div>`;
+  }
+  if (style === 'standby_flip') {
+    return `<div class="rc-sb-flip">
+      <div class="rsfl-card"><b data-rh>00</b><i></i></div>
+      <div class="rsfl-card"><b data-rm>00</b><i></i></div>
+    </div>`;
+  }
+  if (style === 'standby_solar') {
+    return `<div class="rc-sb-solar">
+      <div class="rss-glow" aria-hidden="true"></div>
+      <b data-rh>00</b><span class="rss-col">:</span><b data-rm>00</b>
+    </div>`;
+  }
+  if (style === 'standby_duo') {
+    const ticks = Array.from({ length: 12 }, (_, i) => {
+      const a = (i * 30) * Math.PI / 180;
+      const x1 = 96 + Math.sin(a) * 74;
+      const y1 = 96 - Math.cos(a) * 74;
+      const x2 = 96 + Math.sin(a) * 86;
+      const y2 = 96 - Math.cos(a) * 86;
+      return `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" class="an-maj"/>`;
+    }).join('');
+    return `<div class="rc-sb-duo">
+      <div class="rc-analog sm"><svg viewBox="0 0 192 192" aria-hidden="true">
+        <circle cx="96" cy="96" r="92" class="an-dial"/>
+        ${ticks}
+        <line x1="96" y1="96" x2="96" y2="54" class="an-hand-h" data-hand-h/>
+        <line x1="96" y1="96" x2="96" y2="32" class="an-hand-m" data-hand-m/>
+        <g data-hand-s><line x1="96" y1="112" x2="96" y2="24" class="an-hand-s"/><circle cx="96" cy="24" r="3" class="an-sec-dot"/></g>
+        <circle cx="96" cy="96" r="4.5" class="an-cap"/>
+      </svg></div>
+      <div class="rsd-dig"><b data-rh>00</b><b data-rm>00</b><small data-rs>00</small></div>
+    </div>`;
+  }
   return `<div class="rc-digital"><b data-rh>00</b><span class="rd-colon">:</span><b data-rm>00</b><small data-rs>00</small></div>`;
 }
 
@@ -341,14 +392,14 @@ function updateClockValues(host, style, d) {
   const mm = pad(m);
   const ss = pad(s);
 
-  if (style === 'analog') {
+  if (style === 'analog' || style === 'standby_duo') {
     const hDeg = ((h % 12) + m / 60) * 30;
     const mDeg = (m + s / 60) * 6;
     const sDeg = s * 6;
     host.querySelector('[data-hand-h]')?.setAttribute('transform', `rotate(${hDeg.toFixed(1)} 96 96)`);
     host.querySelector('[data-hand-m]')?.setAttribute('transform', `rotate(${mDeg.toFixed(1)} 96 96)`);
     host.querySelector('[data-hand-s]')?.setAttribute('transform', `rotate(${sDeg.toFixed(1)} 96 96)`);
-    return;
+    if (style === 'analog') return;
   }
   if (style === 'written') {
     const w = timeInWordsPt(h, m);

@@ -35,6 +35,9 @@ export const widgetsView = {
       plugin('LidaWidgetHost')?.addListener('widgetsChanged', () => {
         if (el.isConnected) widgetsView.render(el);
       });
+      plugin('LidaWidgetHost')?.addListener('widgetError', (e) => {
+        toast(e?.error || 'Não foi possível adicionar o widget.', { single: true });
+      });
     }
     let widgets = [];
     if (isNative()) {

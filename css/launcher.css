@@ -57,6 +57,14 @@ html[data-launcher='1'] ::-webkit-scrollbar,
   overflow: hidden;
 }
 
+/* Tema Escuríssimo: toggle com fundo verde e bolinha branca */
+html[data-theme='escurissimo'] .toggle input:checked + i {
+  background: #22c55e;
+}
+html[data-theme='escurissimo'] .toggle i::after {
+  background: #ffffff;
+}
+
 /* Camada de papel de parede compartilhado (pré-embaçada em Canvas uma única vez — 60 FPS!) */
 .ln-wallpaper, .ln-wp-scrim {
   position: fixed;
@@ -705,8 +713,10 @@ html.ln-glass .ln-overlay { background: color-mix(in srgb, var(--bg) 92%, transp
   background: rgba(0, 0, 0, .34);
   transition: background 1.2s ease;
 }
-.ln-rest-wrap.is-aod .ln-rest-scrim { background: rgba(0, 0, 0, .92); }
-.ln-rest-wrap.is-aod .ln-rest-bg { opacity: .12; }
+.ln-rest-wrap.is-aod { background: #000000 !important; }
+.ln-rest-wrap.is-aod .ln-rest-scrim { background: #000000 !important; }
+.ln-rest-wrap.is-aod .ln-rest-bg { opacity: 0 !important; }
+.ln-rest-wrap.is-aod .rss-glow { opacity: 0 !important; }
 .ln-rest-stage {
   position: relative;
   z-index: 2;
@@ -846,6 +856,63 @@ html.ln-glass .ln-overlay { background: color-mix(in srgb, var(--bg) 92%, transp
   font-weight: 700;
 }
 
+/* 7. StandBy · Float (inspirado no iOS StandBy) */
+.rc-sb-float { display: flex; flex-direction: column; align-items: center; line-height: .76; font-variant-numeric: tabular-nums; }
+.rsf-h { font-size: 7.2rem; font-weight: 800; letter-spacing: -.06em; color: #6ee7b7; opacity: .92; }
+.rsf-m { font-size: 7.2rem; font-weight: 800; letter-spacing: -.06em; color: #ffffff; margin-top: -.12em; }
+
+/* 8. StandBy · Flip (minimalista matte) */
+.rc-sb-flip { display: inline-flex; align-items: center; gap: .55rem; font-variant-numeric: tabular-nums; }
+.rsfl-card {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: 6.4rem;
+  height: 7rem;
+  border-radius: 1.15rem;
+  background: #141518;
+  border: 1px solid rgba(255, 255, 255, .12);
+}
+.rsfl-card b { font-size: 4.9rem; font-weight: 700; letter-spacing: -.04em; color: #f5f6f8; line-height: 1; }
+.rsfl-card i { position: absolute; left: 0; right: 0; top: 50%; height: 2px; background: rgba(0, 0, 0, .7); }
+
+/* 9. StandBy · Solar */
+.rc-sb-solar { position: relative; display: inline-flex; align-items: baseline; font-variant-numeric: tabular-nums; padding: 1.2rem 2rem; }
+.rss-glow {
+  position: absolute;
+  inset: -1.5rem -2rem;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(251, 146, 60, .42) 0%, rgba(244, 63, 94, .18) 45%, transparent 72%);
+  pointer-events: none;
+  transition: opacity .8s ease;
+}
+.rc-sb-solar b { position: relative; font-size: 5.5rem; font-weight: 800; letter-spacing: -.05em; color: #fff7ed; line-height: 1; }
+.rc-sb-solar .rss-col { position: relative; font-size: 4.5rem; font-weight: 300; color: #fdba74; margin: 0 .12rem; }
+
+/* 10. StandBy · Duo (analógico + digital lado a lado) */
+.rc-sb-duo { display: inline-flex; align-items: center; gap: 1.25rem; }
+.rc-analog.sm svg { width: 8.6rem; height: 8.6rem; filter: none; }
+.rsd-dig { display: flex; flex-direction: column; align-items: flex-start; line-height: .88; font-variant-numeric: tabular-nums; }
+.rsd-dig b { font-size: 4.2rem; font-weight: 800; letter-spacing: -.05em; }
+.rsd-dig b:last-of-type { color: #f59e0b; }
+.rsd-dig small { font-size: 1rem; opacity: .6; margin-top: .25rem; font-weight: 600; }
+
+/* Modo paisagem (iOS StandBy real!) */
+@media (orientation: landscape) {
+  .ln-rest-wrap:not(.show-unlock) .ln-rest-stage {
+    flex-direction: row;
+    flex-wrap: wrap;
+    max-width: min(92vw, 54rem);
+    justify-content: center;
+    align-items: center;
+    gap: 1rem 2.2rem;
+    padding: 1rem 2rem 4.2rem;
+  }
+  .ln-rest-wrap:not(.show-unlock) .ln-rest-clock-host { width: auto; flex: 1 1 16rem; }
+  .ln-rest-wrap:not(.show-unlock) .ln-rest-cards { flex: 1 1 16rem; margin-top: 0; }
+  .ln-rest-wrap:not(.show-unlock) .ln-rest-date { width: 100%; order: -1; margin-top: 0; }
+}
+
 .ln-rest-date { font-size: .95rem; opacity: .8; margin-top: .25rem; }
 
 /* Painel ao vivo & próximos itens na Tela de Descanso */
@@ -889,7 +956,7 @@ html.ln-glass .ln-overlay { background: color-mix(in srgb, var(--bg) 92%, transp
 @keyframes lnLivePulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .4; transform: scale(.78); } }
 .ln-rc-empty { font-size: .82rem; opacity: .62; }
 
-/* Slide to unlock clássico (iPhone 1st Gen) */
+/* Slide to unlock flat e minimalista */
 .ln-slide-wrap {
   position: fixed;
   left: 0;
@@ -902,13 +969,12 @@ html.ln-glass .ln-overlay { background: color-mix(in srgb, var(--bg) 92%, transp
 }
 .ln-slide-track {
   position: relative;
-  width: min(88vw, 19.5rem);
-  height: 3.6rem;
-  border-radius: .95rem;
-  padding: 5px;
-  background: linear-gradient(180deg, rgba(16, 16, 18, .78) 0%, rgba(42, 42, 46, .62) 100%);
-  border: 1px solid rgba(255, 255, 255, .24);
-  box-shadow: inset 0 2px 6px rgba(0, 0, 0, .65), 0 4px 18px rgba(0, 0, 0, .35);
+  width: min(88vw, 19rem);
+  height: 3.35rem;
+  border-radius: 999px;
+  padding: 4px;
+  background: rgba(255, 255, 255, .09);
+  border: 1px solid rgba(255, 255, 255, .16);
   display: flex;
   align-items: center;
   overflow: hidden;
@@ -917,15 +983,15 @@ html.ln-glass .ln-overlay { background: color-mix(in srgb, var(--bg) 92%, transp
 }
 .ln-slide-label {
   position: absolute;
-  left: 4.1rem;
-  right: .8rem;
+  left: 3.6rem;
+  right: 1rem;
   text-align: center;
-  font-size: 1.02rem;
+  font-size: .95rem;
   font-weight: 500;
   letter-spacing: .01em;
   pointer-events: none;
   white-space: nowrap;
-  background: linear-gradient(90deg, rgba(255, 255, 255, .38) 0%, rgba(255, 255, 255, .98) 50%, rgba(255, 255, 255, .38) 100%);
+  background: linear-gradient(90deg, rgba(255, 255, 255, .36) 0%, rgba(255, 255, 255, .96) 50%, rgba(255, 255, 255, .36) 100%);
   background-size: 200% 100%;
   -webkit-background-clip: text;
   background-clip: text;
@@ -939,21 +1005,20 @@ html.ln-glass .ln-overlay { background: color-mix(in srgb, var(--bg) 92%, transp
 .ln-slide-thumb {
   position: relative;
   z-index: 2;
-  width: 3.6rem;
-  height: 100%;
-  border-radius: .68rem;
-  border: 1px solid rgba(255, 255, 255, .8);
-  background: linear-gradient(180deg, #f5f6f8 0%, #d3d6dc 48%, #bfc4cc 52%, #e4e7ec 100%);
-  color: #3a3f48;
+  width: 2.9rem;
+  height: 2.9rem;
+  border-radius: 999px;
+  border: 0;
+  background: #ffffff;
+  color: #090b10;
   display: grid;
   place-items: center;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, .45);
   touch-action: none;
   cursor: grab;
   will-change: transform;
 }
 .ln-slide-thumb:active { cursor: grabbing; }
-.ln-slide-thumb svg { width: 1.45rem; height: 1.45rem; }
+.ln-slide-thumb svg { width: 1.28rem; height: 1.28rem; }
 
 .ru-box { margin-top: 1rem; display: flex; flex-direction: column; align-items: center; gap: .75rem; width: 100%; }
 .ru-dots { display: flex; gap: .55rem; min-height: 1rem; }

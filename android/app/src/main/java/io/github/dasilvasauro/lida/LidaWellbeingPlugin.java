@@ -17,28 +17,119 @@ import android.provider.Settings;
 import androidx.core.content.ContextCompat;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
+import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 /**
- * Plugin de Bem-estar Digital e Hardening do Lida Launcher:
- * métricas de uso, sincronização de regras, teste ao vivo do escurecimento gradual,
- * status de permissões (One UI) e atalhos diretos para cada configuração.
+ * Plugin de Bem-estar Digital, Hardening e "Controle de Tempo" (Dynamic Island) do Lida Launcher.
  */
-@CapacitorPlugin(name = "LidaWellbeing")
+@CapacitorPlugin(
+        name = "LidaWellbeing",
+        permissions = {
+                @Permission(strings = { Manifest.permission.RECORD_AUDIO }, alias = "microphone"),
+                @Permission(strings = { Manifest.permission.READ_CALENDAR }, alias = "calendar")
+        }
+)
 public class LidaWellbeingPlugin extends Plugin {
 
     static final String PREFS = "lida_wellbeing";
     static final String KEY_RULES = "rules_json";
     static final String KEY_HARDENING = "hardening_json";
+    private static final String ACTION_PREFS = "lida_island_actions";
+    private static final String KEY_ACTIONS = "queue";
+
+    private static LidaWellbeingPlugin activeInstance = null;
+
+    @Override
+    public void load() {
+        activeInstance = this;
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        if (activeInstance == this) activeInstance = null;
+    }
+
+    public static void emitIslandAction(Context ctx, String action, String taskId) {
+        JSObject data = new JSObject();
+        data.put("action", action != null ? action : "");
+        data.put("taskId", taskId != null ? taskId : "");
+        data.put("at", System.currentTimeMillis());
+        if (activeInstance != null) {
+            activeInstance.notifyListeners("islandAction", data);
+            return;
+        }
+        SharedPreferences sp = ctx.getSharedPreferences(ACTION_PREFS, Context.MODE_PRIVATE);
+        try {
+            JSONArray arr = new JSONArray(sp.getString(KEY_ACTIONS, "[]"));
+            arr.put(new JSONObject(data.toString()));
+            sp.edit().putString(KEY_ACTIONS, arr.toString()).apply();
+        } catch (Exception ignored) {}
+    }
+
+    @PluginMethod
+    public void drainIslandActions(PluginCall call) {
+        SharedPreferences sp = getContext().getSharedPreferences(ACTION_PREFS, Context.MODE_PRIVATE);
+        JSArray out = new JSArray();
+        try {
+            JSONArray arr = new JSONArray(sp.getString(KEY_ACTIONS, "[]"));
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.getJSONObject(i);
+                JSObject item = new JSObject();
+                item.put("action", o.optString("action", ""));
+                item.put("taskId", o.optString("taskId", ""));
+                item.put("at", o.optLong("at", 0L));
+                out.put(item);
+            }
+            sp.edit().remove(KEY_ACTIONS).apply();
+        } catch (Exception ignored) {}
+        JSObject ret = new JSObject();
+        ret.put("actions", out);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void syncTimeControl(PluginCall call) {
+        JSObject prefs = call.getObject("prefs");
+        JSArray timers = call.getArray("timers");
+        JSArray tasks = call.getArray("scheduledTasks");
+        JSONObject pJson = null;
+        JSONArray tmJson = null;
+        JSONArray tkJson = null;
+        try { if (prefs != null) pJson = new JSONObject(prefs.toString()); } catch (Exception ignored) {}
+        try { if (timers != null) tmJson = new JSONArray(timers.toString()); } catch (Exception ignored) {}
+        try { if (tasks != null) tkJson = new JSONArray(tasks.toString()); } catch (Exception ignored) {}
+        TimeControlIslandController.saveSync(getContext(), pJson, tmJson, tkJson);
+        WellbeingAccessibilityService.refreshIslandConfig();
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void pushIslandNotification(PluginCall call) {
+        String key = call.getString("key", "");
+        String kind = call.getString("kind", "task");
+        String title = call.getString("title", "Lida");
+        String body = call.getString("body", "");
+        String actionType = call.getString("actions", "");
+        String taskId = call.getString("taskId", "");
+        WellbeingAccessibilityService.pushIslandNotification(key, kind, title, body, actionType, taskId);
+        JSObject ret = new JSObject();
+        ret.put("shown", WellbeingAccessibilityService.isIslandChannelActive());
+        call.resolve(ret);
+    }
 
     @PluginMethod
     public void syncRules(PluginCall call) {
@@ -158,6 +249,14 @@ public class LidaWellbeingPlugin extends Plugin {
     @PluginMethod
     public void openPermissionSettings(PluginCall call) {
         String kind = call.getString("kind", "");
+        if ("microphone".equals(kind) && getPermissionState("microphone") != PermissionState.GRANTED) {
+            requestPermissionForAlias("microphone", call, "permCallback");
+            return;
+        }
+        if ("calendar".equals(kind) && getPermissionState("calendar") != PermissionState.GRANTED) {
+            requestPermissionForAlias("calendar", call, "permCallback");
+            return;
+        }
         Context ctx = getContext();
         Intent i = null;
         try {
@@ -187,6 +286,11 @@ public class LidaWellbeingPlugin extends Plugin {
             fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             ctx.startActivity(fallback);
         }
+        call.resolve();
+    }
+
+    @PermissionCallback
+    private void permCallback(PluginCall call) {
         call.resolve();
     }
 

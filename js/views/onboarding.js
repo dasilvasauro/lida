@@ -7,7 +7,7 @@ import { getGuardStatus, openPermissionSettings } from '../core/wellbeing.js';
 import { loadAppsConfig, saveAppsConfig } from '../core/launcher-apps.js';
 import { openAddAppSheet } from './apps.js';
 import { icon } from '../ui/ui.js';
-import { isNative } from '../native.js';
+import { isNative, plugin } from '../native.js';
 
 const KEY = 'lida.launcher.onboarding.v1';
 
@@ -27,8 +27,31 @@ export function openOnboarding(onDone) {
   document.body.appendChild(wrap);
   requestAnimationFrame(() => wrap.classList.add('open'));
 
+  let guardTimer = 0;
+  let resumeSub = null;
+  const refreshGuard = async () => {
+    if (!isNative() || !wrap.isConnected) return;
+    try {
+      const next = await getGuardStatus();
+      const changed = JSON.stringify(next) !== JSON.stringify(guard);
+      guard = next;
+      if (changed && step === 1 && wrap.isConnected) paint();
+    } catch { /* ignora */ }
+  };
+  const onVis = () => { if (document.visibilityState === 'visible') refreshGuard(); };
+  document.addEventListener('visibilitychange', onVis);
+  window.addEventListener('focus', refreshGuard);
+  if (isNative()) {
+    plugin('App')?.addListener?.('resume', refreshGuard).then((s) => { resumeSub = s; }).catch(() => {});
+  }
+  guardTimer = setInterval(() => { if (step === 1) refreshGuard(); }, 1200);
+
   const finish = () => {
     markOnboardingDone();
+    clearInterval(guardTimer);
+    document.removeEventListener('visibilitychange', onVis);
+    window.removeEventListener('focus', refreshGuard);
+    resumeSub?.remove?.();
     wrap.classList.remove('open');
     setTimeout(() => wrap.remove(), 220);
     onDone?.();
@@ -93,7 +116,8 @@ export function openOnboarding(onDone) {
       b.onclick = async () => {
         if (!isNative()) return;
         await openPermissionSettings(b.dataset.obPerm);
-        setTimeout(async () => { guard = await getGuardStatus(); if (wrap.isConnected) paint(); }, 1000);
+        setTimeout(refreshGuard, 350);
+        setTimeout(refreshGuard, 1000);
       };
     });
     wrap.querySelector('[data-ob-pickapps]')?.addEventListener('click', () => {
