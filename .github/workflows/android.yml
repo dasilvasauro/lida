@@ -37,6 +37,12 @@ jobs:
             pkg: io.github.dasilvasauro.lida.essential
             prefix: Lida-Essential
             sync_cmd: npm run android:sync:essential
+          - edition: launcher
+            flavor: launcher
+            flavor_cap: Launcher
+            pkg: io.github.dasilvasauro.lida.launcher
+            prefix: Lida-Launcher
+            sync_cmd: npm run android:sync:launcher
     env:
       LIDA_VERSION_CODE: ${{ github.run_number }}
       LIDA_VERSION_NAME: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('3.0.0-dev.{0}', github.run_number) }}
@@ -67,12 +73,15 @@ jobs:
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
           GOOGLE_SERVICES_ESSENTIAL_JSON: ${{ secrets.GOOGLE_SERVICES_ESSENTIAL_JSON }}
+          GOOGLE_SERVICES_LAUNCHER_JSON: ${{ secrets.GOOGLE_SERVICES_LAUNCHER_JSON }}
           TARGET_PKG: ${{ matrix.pkg }}
           EDITION: ${{ matrix.edition }}
         run: |
           GS_CONTENT="$GOOGLE_SERVICES_JSON"
           if [ "$EDITION" = "essential" ] && [ -n "$GOOGLE_SERVICES_ESSENTIAL_JSON" ]; then
             GS_CONTENT="$GOOGLE_SERVICES_ESSENTIAL_JSON"
+          elif [ "$EDITION" = "launcher" ] && [ -n "$GOOGLE_SERVICES_LAUNCHER_JSON" ]; then
+            GS_CONTENT="$GOOGLE_SERVICES_LAUNCHER_JSON"
           fi
           if [ -n "$GS_CONTENT" ]; then
             printf '%s' "$GS_CONTENT" > android/app/google-services.json
@@ -104,6 +113,12 @@ jobs:
             echo "::warning::Segredos de assinatura ausentes: será gerado um APK de depuração (veja o README, seção APK)."
             echo "signed=false" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Testes unitários Android (${{ matrix.prefix }})
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon test${{ matrix.flavor_cap }}DebugUnitTest
 
       - name: Compilar (${{ matrix.prefix }})
         working-directory: android

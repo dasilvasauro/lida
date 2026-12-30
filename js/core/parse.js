@@ -120,3 +120,5 @@ function nextWeekday(today, wd, includeToday) {
   if (diff === 0 && !includeToday) diff = 7;
   return addDays(today, diff);
 }
+
+export { parseNatural } from './nlp.js';

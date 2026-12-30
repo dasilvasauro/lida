@@ -39,6 +39,6 @@ test('o service worker guarda todos os arquivos do app', () => {
   const shell = new Set([...sw.matchAll(/^\s*'([^']+)',\r?$/gm)].map((m) => m[1]));
   const need = ['js', 'css', 'fonts', 'icons', 'sounds'].flatMap((d) => walk(join(ROOT, d))).map((f) => relative(ROOT, f).replace(/\\/g, '/'));
   const missing = need.filter((f) => !shell.has(f));
-  const extra = [...shell].filter((f) => f !== './' && !need.includes(f) && !['index.html', 'essential.html', 'manifest.webmanifest', 'manifest-essential.webmanifest'].includes(f));
+  const extra = [...shell].filter((f) => f !== './' && !need.includes(f) && !['index.html', 'essential.html', 'launcher.html', 'manifest.webmanifest', 'manifest-essential.webmanifest'].includes(f));
   assert.deepEqual({ missing, extra }, { missing: [], extra: [] });
 });

@@ -11,7 +11,7 @@
 //   p0..p4                            cores das prioridades (P0 crítica … P4 sem prioridade)
 // Todas as combinações de texto foram escolhidas para contraste legível (≥ 4.5:1 para text e muted).
 
-import { isEssential, lsKey } from '../edition.js';
+import { isEssential, isLauncher, lsKey } from '../edition.js';
 
 const T = {
   grafite: {
@@ -29,6 +29,22 @@ const T = {
     accent: '#4f5fe8', onAccent: '#ffffff', g1: '#5b6cf0', g2: '#12a57f',
     pos: '#0e8f6a', neg: '#d64545', warn: '#a87a06',
     p0: '#d92d4c', p1: '#d4690f', p2: '#2f7fe0', p3: '#6b7382', p4: '#a4abb7',
+  },
+  clarissimo: {
+    name: 'Claríssimo', scheme: 'light',
+    bg: '#ffffff', surface: '#fafafa', surface2: '#f2f3f5', surface3: '#e7e9ee', line: '#e8eaef',
+    text: '#090b10', muted: '#525866', dim: '#8e95a5',
+    accent: '#18181b', onAccent: '#ffffff', g1: '#2563eb', g2: '#059669',
+    pos: '#059669', neg: '#dc2626', warn: '#b45309',
+    p0: '#dc2626', p1: '#d97706', p2: '#2563eb', p3: '#64748b', p4: '#94a3b8',
+  },
+  escurissimo: {
+    name: 'Escuríssimo', scheme: 'dark',
+    bg: '#000000', surface: '#060607', surface2: '#0f0f12', surface3: '#18181d', line: '#1a1a20',
+    text: '#f5f6f8', muted: '#9499a6', dim: '#545866',
+    accent: '#f5f6f8', onAccent: '#000000', g1: '#7c8cff', g2: '#4ade80',
+    pos: '#4ade80', neg: '#f87171', warn: '#fbbf24',
+    p0: '#ff5c7a', p1: '#ffa24a', p2: '#60a5fa', p3: '#8e95a5', p4: '#545866',
   },
   amoled: {
     name: 'AMOLED', scheme: 'dark', unlock: { level: 1 },
@@ -121,9 +137,9 @@ const T = {
 };
 
 export const THEMES = T;
-export const THEME_ORDER = ['sistema', 'grafite', 'claro', 'amoled', 'suave', 'manteiga', 'marinho', 'darcula', 'cinza', 'aqua', 'rosa', 'laranja', 'tomate', 'matrix'];
+export const THEME_ORDER = ['sistema', 'grafite', 'claro', 'clarissimo', 'escurissimo', 'amoled', 'suave', 'manteiga', 'marinho', 'darcula', 'cinza', 'aqua', 'rosa', 'laranja', 'tomate', 'matrix'];
 export const themeName = (id) => (id === 'sistema' ? 'Automático' : T[id]?.name || id);
-export const isFreeTheme = (id) => isEssential() || id === 'sistema' || id === 'grafite' || id === 'claro';
+export const isFreeTheme = (id) => isEssential() || id === 'sistema' || id === 'grafite' || id === 'claro' || id === 'clarissimo' || id === 'escurissimo';
 
 // Fontes embutidas no app (funcionam offline). A "fonte do sistema" saiu: no Android a WebView
 // não enxerga a fonte escolhida pelo usuário, então a opção não entregava o que prometia.
@@ -163,7 +179,11 @@ const ls = {
 };
 
 export const resolveTheme = (id) => {
-  if (id === 'sistema' || !T[id]) return matchMedia('(prefers-color-scheme: light)').matches ? 'claro' : 'grafite';
+  if (id === 'sistema' || !T[id]) {
+    const light = matchMedia('(prefers-color-scheme: light)').matches;
+    if (isLauncher()) return light ? 'clarissimo' : 'escurissimo';
+    return light ? 'claro' : 'grafite';
+  }
   return id;
 };
 

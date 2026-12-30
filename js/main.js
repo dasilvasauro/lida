@@ -36,7 +36,8 @@ import { openPomodoro, initTimers, paintChip, pickFocus } from './views/focus.js
 import { openBrain } from './views/brain.js';
 import { openSearch } from './views/search.js';
 import { fmtInt, fmtTime } from './lib/util.js';
-import { isEssential, appName, appIcon, brandHtml, brandTitle, dbName, lsKey } from './edition.js';
+import { isEssential, isLauncher, appName, appIcon, brandHtml, brandTitle, dbName, lsKey } from './edition.js';
+import { mountLauncherShell, launcherGoTo, launcherOpenOverlay, closeOverlay, launcherHasOverlay, rerenderLauncherDynamic, HOME_INDEX } from './views/launcher.js';
 import { syncMicrosoftCalendar, onCalendar } from './core/calendar.js';
 import { initLocalSync, onLocalSync, syncNow as syncLocalNow, TRANSPORT_LABEL } from './core/local-sync.js';
 
@@ -380,6 +381,34 @@ function newTask() {
 
 // Rotas: #hoje, #planejar (#entrada e #em-breve abrem as abas), #habitos, #loja, #ajustes, #tarefa-<id>.
 function route() {
+  if (isLauncher()) {
+    let h = location.hash.slice(1);
+    const m = h.match(/^tarefa-(.+)$/);
+    if (m) {
+      history.replaceState(null, '', '#hoje');
+      setTimeout(() => openTask(decodeURIComponent(m[1])), 50);
+      return launcherGoTo(HOME_INDEX);
+    }
+    const pm = h.match(/^projeto-(.+)$/);
+    if (h === 'entrada' || h === 'em-breve' || h === 'projetos' || pm) {
+      planView.tab = pm ? 'projeto' : h;
+      if (pm) planView.pid = decodeURIComponent(pm[1]);
+      closeOverlay();
+      rerenderLauncherDynamic();
+      return launcherGoTo('planejar');
+    }
+    const hBase = h.split('?')[0];
+    if (hBase === 'ajustes' || hBase === 'loja' || hBase === 'bem-estar') {
+      current = hBase;
+      return launcherOpenOverlay(hBase);
+    }
+    closeOverlay();
+    current = h || 'hoje';
+    if (['widgets', 'apps', 'hoje', 'toolkit', 'planejar', 'habitos', 'eu'].includes(current)) {
+      return launcherGoTo(current);
+    }
+    return launcherGoTo(HOME_INDEX);
+  }
   let h = location.hash.slice(1);
   const m = h.match(/^tarefa-(.+)$/);
   if (m) {
@@ -446,6 +475,7 @@ window.addEventListener('resize', () => movePill());
 const viewOf = () => (document.body.classList.contains('is-board') && (current === 'hoje' || current === 'planejar') ? boardView : getViews()[current]);
 
 function render(animate = false) {
+  if (isLauncher()) return rerenderLauncherDynamic();
   const el = document.getElementById('view');
   const y = window.scrollY;
   const v = viewOf();
@@ -556,7 +586,8 @@ function deepLinks() {
 }
 
 function start() {
-  shell();
+  if (isLauncher()) mountLauncherShell();
+  else shell();
   updateNavMode();
   initPickers();
   initChartTips();
@@ -700,6 +731,15 @@ function nativeBack() {
   A.addListener('backButton', () => {
     const open = document.querySelector('.sheet-wrap.open, .pop-wrap.open, .reward-wrap.open, .focus-overlay.open');
     if (open) return document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    if (isLauncher()) {
+      if (launcherHasOverlay()) {
+        closeOverlay();
+        history.replaceState(null, '', '#hoje');
+        return;
+      }
+      launcherGoTo(HOME_INDEX);
+      return; // Launcher nunca chama exitApp()
+    }
     if (current !== 'hoje') return (location.hash = 'hoje');
     A.exitApp();
   });

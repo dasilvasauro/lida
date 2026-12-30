@@ -26,18 +26,39 @@ function detectEdition() {
   return 'standard';
 }
 
+function detectLauncher() {
+  try {
+    if (typeof window !== 'undefined') {
+      if (window.__LIDA_LAUNCHER__ === true) return true;
+      if (typeof document !== 'undefined' && document.documentElement?.dataset?.launcher === '1') return true;
+      const q = new URLSearchParams(window.location?.search || '').get('launcher');
+      if (q === '1') return true;
+    }
+    if (typeof process !== 'undefined' && process.env?.LIDA_LAUNCHER === '1') return true;
+  } catch {
+    /* ambiente sem DOM */
+  }
+  return false;
+}
+
 let forcedEdition = null;
+let forcedLauncher = null;
 
 export function setEditionForTest(ed) {
   forcedEdition = ed;
 }
 
+export function setLauncherForTest(val) {
+  forcedLauncher = val;
+}
+
 export const getEdition = () => forcedEdition || detectEdition();
 export const isEssential = () => getEdition() === 'essential';
+export const isLauncher = () => (forcedLauncher !== null ? forcedLauncher : detectLauncher());
 
-export const appName = () => (isEssential() ? 'Lida Essential' : 'Lida');
+export const appName = () => (isLauncher() ? 'Lida Launcher' : isEssential() ? 'Lida Essential' : 'Lida');
 export const appIcon = () => (isEssential() ? 'icons/essential-192x192.png' : 'icons/pwa-192x192.png');
-export const brandHtml = () => (isEssential() ? '<span>Lida</span><span class="edition-tag">Essential</span>' : '<span>Lida</span>');
+export const brandHtml = () => (isLauncher() ? '<span>Lida</span><span class="edition-tag">Launcher</span>' : isEssential() ? '<span>Lida</span><span class="edition-tag">Essential</span>' : '<span>Lida</span>');
 export const brandTitle = (section = '') => {
   const base = appName();
   return section ? `${section} · ${base}` : base;

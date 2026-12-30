@@ -9,8 +9,10 @@
     "test": "node --test tests/*.test.js",
     "www": "node scripts/build-www.mjs",
     "www:essential": "node scripts/build-www.mjs --essential",
+    "www:launcher": "node scripts/build-www.mjs --launcher",
     "android:sync": "node scripts/build-www.mjs && npx cap sync android",
-    "android:sync:essential": "node scripts/build-www.mjs --essential && npx cap sync android"
+    "android:sync:essential": "node scripts/build-www.mjs --essential && npx cap sync android",
+    "android:sync:launcher": "node scripts/build-www.mjs --launcher && npx cap sync android"
   },
   "devDependencies": {
     "@capacitor-firebase/authentication": "8.6.0",

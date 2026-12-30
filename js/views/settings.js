@@ -30,7 +30,10 @@ import { checkEssentialUpdate, applyEssentialUpdate } from '../core/updater.js';
 import { avatar } from './common.js';
 import { MODUS, useItemEvent, THEME_PRICES } from '../core/game.js';
 import { WD_LETTER, WD_SHORT } from '../lib/util.js';
-import { isEssential, appName, lsKey } from '../edition.js';
+import { isEssential, isLauncher, appName, lsKey } from '../edition.js';
+import { openDefaultLauncherSettings } from '../core/launcher-apps.js';
+import { openDictionarySheet, openWeatherSheet } from './launcher.js';
+import { call } from '../native.js';
 
 const toggle = (name, on, label) => `<span class="toggle"><input type="checkbox" data-${name}${on ? ' checked' : ''} aria-label="${esc(label)}"><i></i></span>`;
 // Para linhas que não são <label> (têm outro controle dentro): o próprio botão vira o rótulo.
@@ -161,6 +164,18 @@ export const settingsView = {
           ? `<section class="set-group"><h2>Foco</h2><div class="set-list" data-focusset>
         <label class="set-row">${icon('target')}<span class="grow">Notificação do foco<small>Tarefa em foco, Pomodoro e modo foco ficam numa notificação fixa com a contagem. No Android 16, também como chip na barra de status</small></span>${toggle('nlive', np.live !== false, 'Notificação do foco')}</label>
         <label class="set-row">${icon('timer')}<span class="grow">Relógio flutuante<small data-ovnote>Ao minimizar o Lida com um cronômetro rodando, um relógio fica por cima dos outros apps. Arraste para mover; toque para voltar</small></span>${toggle('noverlay', false, 'Relógio flutuante')}</label>
+      </div></section>`
+          : ''
+      }
+
+      ${
+        isLauncher()
+          ? `<section class="set-group"><h2>Lida Launcher</h2><div class="set-list">
+        <button type="button" class="set-row" data-ln-default>${icon('home')}<span class="grow">Definir como Launcher padrão<small>Escolha o Lida como tela inicial do Android</small></span>${icon('right', 'sm')}</button>
+        <button type="button" class="set-row" data-ln-lock>${icon('fingerprint')}<span class="grow">Tela de bloqueio (opcional)<small>Sobre o bloqueio com digital ou tela própria do Lida</small></span>${icon('right', 'sm')}</button>
+        <button type="button" class="set-row" data-ln-wb-go>${icon('shieldLock')}<span class="grow">Bem-estar e Limites Hardened<small>Escurecimento gradual, bloqueios, métricas e One UI</small></span>${icon('right', 'sm')}</button>
+        <button type="button" class="set-row" data-ln-dict-go>${icon('book')}<span class="grow">Dicionário NLP<small>Atalhos personalizados e palavras aprendidas</small></span>${icon('right', 'sm')}</button>
+        <button type="button" class="set-row" data-ln-weather-go>${icon('cloudSun')}<span class="grow">Clima no Resumo<small>Localização automática ou cidade manual</small></span>${icon('right', 'sm')}</button>
       </div></section>`
           : ''
       }
@@ -364,6 +379,49 @@ function bind(el, S) {
   });
 
   bindDirectSync(el, rerender);
+  if (isLauncher()) bindLauncherSettings(el);
+}
+
+function bindLauncherSettings(el) {
+  el.querySelector('[data-ln-default]')?.addEventListener('click', () => {
+    if (!isNative()) return toast('Disponível no APK Lida Launcher.');
+    openDefaultLauncherSettings();
+  });
+  el.querySelector('[data-ln-wb-go]')?.addEventListener('click', () => { location.hash = 'bem-estar'; });
+  el.querySelector('[data-ln-dict-go]')?.addEventListener('click', () => openDictionarySheet(P()));
+  el.querySelector('[data-ln-weather-go]')?.addEventListener('click', () => openWeatherSheet());
+  el.querySelector('[data-ln-lock]')?.addEventListener('click', async () => {
+    let mode = 'off';
+    if (isNative()) {
+      const st = await call('LidaLockScreen', 'getMode');
+      if (st?.mode) mode = st.mode;
+    }
+    sheet({
+      title: 'Tela de bloqueio opcional',
+      body: `<p class="hint" style="margin-bottom:.75rem">No Android, a impressão digital só funciona quando o bloqueio do sistema está ativo. Escolha o modo que preferir:</p>
+        <div class="set-list">
+          <button type="button" class="set-row" data-lm="off">${icon('eyeOff')}<span class="grow">Desativada<small>Usa apenas a tela de bloqueio padrão do Android</small></span>${mode === 'off' ? icon('check', 'sm') : ''}</button>
+          <button type="button" class="set-row" data-lm="overlay">${icon('fingerprint')}<span class="grow">Sobre o bloqueio do sistema (com digital)<small>Mostra relógio e tarefas do Lida ao acender a tela; mantém 100% da digital e segurança do S10e</small></span>${mode === 'overlay' ? icon('check', 'sm') : ''}</button>
+          <button type="button" class="set-row" data-lm="standalone">${icon('lock')}<span class="grow">Tela própria do Lida (sem bloqueio padrão)<small>Sem impressão digital; deslize ou use um PIN simples do Lida</small></span>${mode === 'standalone' ? icon('check', 'sm') : ''}</button>
+        </div>`,
+      onMount(sEl, close) {
+        sEl.querySelectorAll('[data-lm]').forEach((b) => {
+          b.onclick = async () => {
+            const next = b.dataset.lm;
+            if (isNative()) {
+              let pin = '';
+              if (next === 'standalone') {
+                pin = (await promptDialog('PIN opcional de 4 dígitos (deixe vazio para só deslizar)', { label: 'PIN' })) || '';
+              }
+              await call('LidaLockScreen', 'setMode', { mode: next, pin });
+            }
+            toast(next === 'off' ? 'Tela de bloqueio do Lida desativada.' : `Modo salvo: ${next === 'overlay' ? 'Sobre o sistema (com digital)' : 'Tela própria do Lida'}.`);
+            close();
+          };
+        });
+      },
+    });
+  });
 }
 
 const stripView = (v) => Object.fromEntries(Object.entries(v).filter(([k]) => k !== 'id' && !k.startsWith('_')));
