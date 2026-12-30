@@ -6,6 +6,4 @@
     <string name="custom_url_scheme">io.github.dasilvasauro.lida.launcher</string>
     <string name="widget_name">Lida Launcher · Hoje</string>
     <string name="widget_rings_name">Lida Launcher · Anéis</string>
-    <string name="wellbeing_accessibility_desc">Monitora o aplicativo aberto para aplicar escurecimento gradual e bloqueios definidos por você no Lida Launcher.</string>
-    <string name="device_admin_desc">Protege o Lida Launcher contra desinstalação acidental enquanto o controle de foco estiver ativo.</string>
 </resources>
