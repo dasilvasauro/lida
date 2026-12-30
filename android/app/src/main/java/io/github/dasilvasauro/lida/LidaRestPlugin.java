@@ -4,6 +4,8 @@ import android.app.Activity;
 import android.app.KeyguardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
+import android.os.BatteryManager;
 import android.graphics.Color;
 import android.graphics.RenderEffect;
 import android.graphics.Shader;
@@ -146,6 +148,40 @@ public class LidaRestPlugin extends Plugin {
             applyFullscreen(act, wv, fullscreen, statusBarColor);
             call.resolve();
         });
+    }
+
+    @PluginMethod
+    public void getBatteryStatus(PluginCall call) {
+        JSObject r = new JSObject();
+        try {
+            IntentFilter filter = new IntentFilter(Intent.ACTION_BATTERY_CHANGED);
+            Intent bat = getContext().registerReceiver(null, filter);
+            if (bat != null) {
+                int level = bat.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
+                int scale = bat.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
+                int pct = (level >= 0 && scale > 0) ? Math.max(0, Math.min(100, (level * 100) / scale)) : -1;
+                int status = bat.getIntExtra(BatteryManager.EXTRA_STATUS, -1);
+                int plugged = bat.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0);
+                boolean charging = status == BatteryManager.BATTERY_STATUS_CHARGING
+                        || (status == BatteryManager.BATTERY_STATUS_FULL && plugged != 0);
+                String pluggedStr = "none";
+                if (plugged == BatteryManager.BATTERY_PLUGGED_AC) pluggedStr = "ac";
+                else if (plugged == BatteryManager.BATTERY_PLUGGED_USB) pluggedStr = "usb";
+                else if (plugged == BatteryManager.BATTERY_PLUGGED_WIRELESS) pluggedStr = "wireless";
+                r.put("level", pct);
+                r.put("charging", charging);
+                r.put("plugged", pluggedStr);
+            } else {
+                r.put("level", -1);
+                r.put("charging", false);
+                r.put("plugged", "none");
+            }
+        } catch (Exception e) {
+            r.put("level", -1);
+            r.put("charging", false);
+            r.put("plugged", "none");
+        }
+        call.resolve(r);
     }
 
     @PluginMethod

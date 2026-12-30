@@ -4,6 +4,38 @@
 // en/es (opcional): { title, items: [textos na mesma ordem] } para quem usa o app em inglês ou espanhol.
 export const CHANGELOG = [
   {
+    v: '3.0.0-alfa.39',
+    date: '2026-12-30',
+    title: 'Lida Launcher: proteção de bolso Always-On, Toolkit em tiles, modo circular e pastas coloridas',
+    items: [
+      ['novo', 'Tela de Descanso e Always-On: toque triplo rápido com indicador de 3 pontinhos para acordar a tela (proteção contra toques no bolso) e indicador de bateria com animação de carregamento.'],
+      ['novo', 'Lista de Aplicativos: visualização circular navegável estilo Apple Watch, pastas com cores personalizadas e pré-visualização animada leve (só roda quando a gaveta está aberta) e blur no fundo da gaveta.'],
+      ['melhoria', 'Toolkit reorganizado em tiles limpos com prévia ao vivo dos timers, alarmes, cronômetro e Pomodoro ativos.'],
+      ['correcao', 'Calendário: faixa "Todos os dias" não repete mais o mesmo título várias vezes.'],
+      ['melhoria', 'Tarefas concluídas no início do Launcher agora seguem o mesmo visual squircle das demais tarefas.'],
+    ],
+    en: {
+      title: 'Lida Launcher: Always-On pocket guard, Toolkit tiles, Watch view & colored folders',
+      items: [
+        'Rest Screen & Always-On: rapid triple-tap wake guard with 3-dot indicator to prevent pocket touches, plus live battery level with charging animation.',
+        'App Library: Apple Watch-style circular navigable view, custom folder colors with lightweight animated previews (runs only while open), and frosted backdrop blur.',
+        'Toolkit redesigned with clean tiles showing live previews for running alarms, timers, stopwatch, and Pomodoro.',
+        'Calendar: "Every day" strip no longer repeats the same task title multiple times.',
+        'Completed tasks on the Launcher Home now match the squircle card design of the rest of the timeline.',
+      ],
+    },
+    es: {
+      title: 'Lida Launcher: protección de bolsillo Always-On, Toolkit en mosaicos, modo circular y carpetas de colores',
+      items: [
+        'Pantalla de Descanso y Always-On: triple toque rápido con indicador de 3 puntos para despertar la pantalla (protección de bolsillo) y nivel de batería con animación de carga.',
+        'Lista de Aplicaciones: vista circular navegable estilo Apple Watch, carpetas con colores personalizados y vista previa animada ligera (solo se ejecuta cuando está abierta), más desenfoque de fondo.',
+        'Toolkit reorganizado en mosaicos limpios con vista previa en vivo de alarmas, temporizadores, cronómetro y Pomodoro activos.',
+        'Calendario: la franja "Todos los días" ya no repite el mismo título varias veces.',
+        'Las tareas completadas en el inicio del Launcher ahora siguen el mismo estilo squircle de la línea de tiempo.',
+      ],
+    },
+  },
+  {
     v: '3.0.0-alfa.38',
     date: '2026-12-30',
     title: 'Lida Launcher: novo ícone, compatibilidade com Bancos/Pix e Play Protect',

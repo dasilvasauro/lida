@@ -146,27 +146,41 @@ export const launcherHasAppsDrawer = () => appsDrawerOpen;
 
 export function launcherOpenAppsDrawer() {
   const dr = document.getElementById('ln-apps-drawer');
+  const bd = document.getElementById('ln-apps-backdrop');
   if (!dr) return false;
   closeOverlay();
   appsDrawerOpen = true;
   dr.hidden = false;
+  if (bd) bd.hidden = false;
   const body = dr.querySelector('[data-apps-body]');
   if (body && !body.dataset.rendered) {
     body.dataset.rendered = '1';
     safeRender(appsView, body, 'apps-drawer');
   }
-  requestAnimationFrame(() => dr.classList.add('open'));
+  requestAnimationFrame(() => {
+    dr.classList.add('open');
+    bd?.classList.add('open');
+  });
+  window.dispatchEvent(new CustomEvent('lida:apps-drawer-state', { detail: { open: true } }));
   syncWidgets();
   return true;
 }
 
 export function launcherCloseAppsDrawer() {
   const dr = document.getElementById('ln-apps-drawer');
+  const bd = document.getElementById('ln-apps-backdrop');
   if (!dr || !appsDrawerOpen) return false;
   appsDrawerOpen = false;
   dr.classList.remove('open');
+  bd?.classList.remove('open');
   dr.style.transform = '';
-  setTimeout(() => { if (!appsDrawerOpen && dr) dr.hidden = true; }, 260);
+  window.dispatchEvent(new CustomEvent('lida:apps-drawer-state', { detail: { open: false } }));
+  setTimeout(() => {
+    if (!appsDrawerOpen) {
+      if (dr) dr.hidden = true;
+      if (bd) bd.hidden = true;
+    }
+  }, 260);
   syncWidgets();
   return true;
 }
@@ -437,6 +451,7 @@ export function mountLauncherShell() {
           ${pages.map((p, i) => `<button type="button" class="ln-dot${i === activeIndex ? ' on' : ''}" data-dot="${i}" aria-label="${esc(p.label)}" title="${esc(p.label)}"></button>`).join('')}
         </div>
       </footer>
+      <div class="ln-apps-backdrop" id="ln-apps-backdrop" hidden aria-hidden="true"></div>
       <div class="ln-apps-drawer" id="ln-apps-drawer" hidden>
         <div class="ln-ad-head" data-ad-handle>
           <span class="ln-ad-pill" aria-hidden="true"></span>

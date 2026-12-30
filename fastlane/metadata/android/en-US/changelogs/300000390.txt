@@ -1,0 +1,5 @@
+- Rest Screen/Always-On: rapid triple-tap pocket guard (3-dot indicator) and battery level with charging animation.
+- Apps: Apple Watch-style circular navigable view, custom folder colors with lightweight animated previews, and backdrop blur.
+- Toolkit redesigned with clean tiles showing live previews for alarms, timers, stopwatch, and Pomodoro.
+- Calendar: "Every day" strip no longer repeats duplicate task titles.
+- Completed tasks on Home now use consistent squircle cards.

@@ -1,0 +1,5 @@
+- Tela de Descanso/Always-On: toque triplo rápido (3 pontinhos) contra toques no bolso e bateria com animação de carregamento.
+- Apps: visualização circular estilo Apple Watch, pastas coloridas com prévia animada leve e fundo com blur.
+- Toolkit em tiles limpos com prévia ao vivo de timers, alarmes, cronômetro e Pomodoro.
+- Calendário: faixa "Todos os dias" sem títulos repetidos.
+- Tarefas concluídas no início do Launcher com o mesmo visual squircle das demais.

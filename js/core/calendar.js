@@ -124,14 +124,23 @@ export function habitsDay(S, day, today) {
 
 // Itens frequentes para a faixa do mês: { daily: [títulos], weekdays: [títulos] }
 export function frequentSummary(map) {
-  const out = { daily: new Map(), weekdays: new Map() };
-  for (const list of map.values())
+  const daily = new Map();
+  const weekdays = new Map();
+  const normTitle = (s) => String(s || '').trim().toLocaleLowerCase();
+  for (const list of map.values()) {
     for (const it of list) {
       if (!it.freq) continue;
-      const key = it.kind === 'routine' ? `r:${it.routine}` : `t:${it.ref}`;
-      out[it.freqKind === 'weekdays' ? 'weekdays' : 'daily'].set(key, it.title);
+      const key = normTitle(it.title);
+      if (!key) continue;
+      if (it.freqKind === 'weekdays') {
+        if (!daily.has(key) && !weekdays.has(key)) weekdays.set(key, String(it.title).trim());
+      } else {
+        if (!daily.has(key)) daily.set(key, String(it.title).trim());
+        weekdays.delete(key);
+      }
     }
-  return { daily: [...out.daily.values()], weekdays: [...out.weekdays.values()] };
+  }
+  return { daily: [...daily.values()], weekdays: [...weekdays.values()] };
 }
 
 // Lanes para a linha do tempo: itens com horário que se sobrepõem dividem a largura.

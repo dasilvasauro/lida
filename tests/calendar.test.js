@@ -29,6 +29,18 @@ test('a próxima ocorrência já criada não aparece duas vezes', () => {
   assert.equal(m.get('2026-11-19')[0].kind, 'task');
 });
 
+test('faixa "Todos os dias" deduplica múltiplas instâncias concluídas com o mesmo título', () => {
+  const S = snap([
+    { id: 'd1', title: 'Montar Marmita', due: '2026-11-15', done: true, recurrence: { type: 'daily' } },
+    { id: 'd2', title: 'Montar Marmita', due: '2026-11-16', done: true, recurrence: { type: 'daily' } },
+    { id: 'd3', title: 'montar marmita ', due: '2026-11-17', done: true, recurrence: { type: 'daily' } },
+    { id: 'd4', title: 'Lavar louça', due: '2026-11-17', recurrence: { type: 'daily' } },
+    { id: 'd5', title: 'Lavar louça', due: '2026-11-16', done: true, recurrence: { type: 'daily' } },
+  ]);
+  const m = itemsBetween(S, '2026-11-15', '2026-11-20', { today: NOW });
+  assert.deepEqual(frequentSummary(m).daily, ['Montar Marmita', 'Lavar louça']);
+});
+
 test('eventos externos de dia inteiro e com horário', () => {
   const ev = [
     { id: 'e1', title: 'Feriado', allDay: true, date: '2026-11-20', endDate: '2026-11-21', color: '#f00' },

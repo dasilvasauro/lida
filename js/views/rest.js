@@ -23,10 +23,12 @@ let dimTimer = null;
 let lockTimer = null;
 let driftTimer = null;
 let clockTimer = null;
+let batteryTimer = null;
 let locked = false;
 let dimmed = false;
 let customWpUrl = '';
 let blurredWpUrl = '';
+let lastBattery = { level: -1, charging: false };
 
 let revealFallbackT = 0;
 
@@ -69,6 +71,8 @@ export function closeRestScreen() {
   clearTimeout(lockTimer);
   clearInterval(driftTimer);
   clearInterval(clockTimer);
+  clearInterval(batteryTimer);
+  batteryTimer = null;
   clearTimeout(revealFallbackT);
   const nativeRestore = setNativeWindow({ awake: false, dimScreen: false, fullscreen: false });
   const el = activeEl;
@@ -165,6 +169,7 @@ export function openRestScreen({ startLocked = false, forceLock = false, instant
       </div>
       <div class="ln-rest-clock-host" data-rclock-host></div>
       <div class="ln-rest-date" data-rdate></div>
+      <div class="ln-rest-battery" data-rbattery hidden></div>
       <div class="ln-rest-cards" data-rcards></div>
       <div class="ln-rest-unlock-slot" data-runlock></div>
     </div>
@@ -172,6 +177,13 @@ export function openRestScreen({ startLocked = false, forceLock = false, instant
       <div class="ln-slide-track" data-slide-track>
         <span class="ln-slide-label" data-slide-lbl>deslize para sair</span>
         <button type="button" class="ln-slide-thumb" data-slide-thumb aria-label="Deslizar para sair">${icon('right')}</button>
+      </div>
+    </div>
+    <div class="ln-aod-guard" data-aod-guard aria-label="Toque três vezes rapidamente para acordar a tela">
+      <div class="ln-aod-dots" data-aod-dots aria-hidden="true">
+        <i data-aod-dot="0"></i>
+        <i data-aod-dot="1"></i>
+        <i data-aod-dot="2"></i>
       </div>
     </div>`;
   document.body.appendChild(wrap);
@@ -205,15 +217,45 @@ export function openRestScreen({ startLocked = false, forceLock = false, instant
     const st = wrap.querySelector('[data-rest-stage]');
     if (st) st.style.transform = '';
   };
+  const paintBattery = (el = wrap) => {
+    const bEl = el?.querySelector('[data-rbattery]');
+    if (!bEl) return;
+    const { level, charging } = lastBattery;
+    if (level < 0) { bEl.hidden = true; return; }
+    bEl.hidden = false;
+    bEl.classList.toggle('is-charging', !!charging);
+    bEl.classList.toggle('is-low', !charging && level <= 15);
+    bEl.style.setProperty('--bat-pct', `${Math.max(4, Math.min(100, level))}%`);
+    bEl.innerHTML = `<span class="ln-bat-icon" aria-hidden="true"><span class="ln-bat-body"><i class="ln-bat-fill"></i>${charging ? '<i class="ln-bat-shimmer"></i>' : ''}</span><span class="ln-bat-cap"></span></span>${charging ? `<span class="ln-bat-bolt">${icon('bolt', 'sm')}</span>` : ''}<b>${level}%</b>`;
+  };
+
+  const refreshBattery = async () => {
+    if (!activeEl || activeEl !== wrap) return;
+    try {
+      if (isNative()) {
+        const res = await call('LidaRest', 'getBatteryStatus');
+        if (typeof res?.level === 'number' && res.level >= 0) {
+          lastBattery = { level: Math.round(res.level), charging: !!res.charging };
+        }
+      } else if (typeof navigator !== 'undefined' && navigator.getBattery) {
+        const b = await navigator.getBattery();
+        lastBattery = { level: Math.round((b.level ?? 0) * 100), charging: !!b.charging };
+      }
+    } catch { /* ignora */ }
+    if (activeEl === wrap) paintBattery(wrap);
+  };
+
   const onWake = () => {
     const cur = loadRestPrefs();
     if (activeEl === wrap) {
       dimmed = false;
       clearInterval(driftTimer);
+      resetAodTaps();
       wrap.classList.remove('is-aod');
       const st = wrap.querySelector('[data-rest-stage]');
       if (st) st.style.transform = '';
       setNativeWindow({ awake: !!cur.caffeine, dimScreen: false, fullscreen: true });
+      refreshBattery();
       scheduleDim();
     }
   };
@@ -253,8 +295,12 @@ export function openRestScreen({ startLocked = false, forceLock = false, instant
   };
 
   paintInfo();
+  paintBattery(wrap);
+  refreshBattery();
   updateSlideLabel(wrap);
   clockTimer = setInterval(paintInfo, 1000);
+  clearInterval(batteryTimer);
+  batteryTimer = setInterval(refreshBattery, 10000);
 
   wrap.querySelector('[data-rstyle]')?.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -294,31 +340,81 @@ export function openRestScreen({ startLocked = false, forceLock = false, instant
     }, rp.lockAfterSec * 1000);
   }
 
+  // Proteção de bolso no Always-On: exige 3 toques rápidos na tela apagada (com 3 pontinhos indicadores)
+  const aodGuard = wrap.querySelector('[data-aod-guard]');
+  const aodDots = [...wrap.querySelectorAll('[data-aod-dot]')];
+  let aodTapCount = 0;
+  let aodLastTap = 0;
+  let aodResetT = 0;
+
+  const paintAodDots = () => {
+    aodDots.forEach((dot, i) => dot.classList.toggle('lit', i < aodTapCount));
+    const wrapDots = wrap.querySelector('[data-aod-dots]');
+    if (wrapDots) wrapDots.classList.toggle('active', aodTapCount > 0);
+  };
+
+  function resetAodTaps() {
+    clearTimeout(aodResetT);
+    aodTapCount = 0;
+    aodLastTap = 0;
+    paintAodDots();
+  }
+
   const wakeFromAod = () => {
     if (dimmed) {
       dimmed = false;
+      resetAodTaps();
       wrap.classList.remove('is-aod');
       clearInterval(driftTimer);
       const st = wrap.querySelector('[data-rest-stage]');
       if (st) st.style.transform = '';
       setNativeWindow({ awake: !!rp.caffeine, dimScreen: false, fullscreen: true });
+      refreshBattery();
       scheduleDim();
       return true;
     }
     return false;
   };
 
-  // Toque simples NÃO sai da Tela de Descanso: apenas acorda do Always-On escurecido
+  aodGuard?.addEventListener('pointerdown', (e) => {
+    if (!dimmed) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const t = Date.now();
+    if (t - aodLastTap > 650) aodTapCount = 0;
+    aodLastTap = t;
+    aodTapCount = Math.min(3, aodTapCount + 1);
+    paintAodDots();
+    clearTimeout(aodResetT);
+    if (aodTapCount >= 3) {
+      haptic('done');
+      setTimeout(() => wakeFromAod(), 110);
+    } else {
+      haptic('tick');
+      aodResetT = setTimeout(resetAodTaps, 750);
+    }
+  });
+  aodGuard?.addEventListener('click', (e) => {
+    if (!dimmed) return;
+    e.preventDefault();
+    e.stopPropagation();
+  });
+
+  // Em AOD, nenhum toque fora da proteção de 3 toques acorda ou fecha a tela
   wrap.addEventListener('click', (e) => {
+    if (dimmed) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     if (e.target.closest('[data-rstyle], [data-slide-wrap], [data-runlock] > *')) return;
-    if (wakeFromAod()) return;
     if (wrap.classList.contains('show-unlock')) {
       closeUnlockUi(wrap);
     }
   });
 
   bindSlideToUnlock(wrap, () => {
-    wakeFromAod();
+    if (dimmed) return;
     const cur = loadRestPrefs();
     if (!locked) {
       closeRestScreen();
@@ -327,7 +423,7 @@ export function openRestScreen({ startLocked = false, forceLock = false, instant
     } else {
       unlockSystemOnly(wrap, cur);
     }
-  }, wakeFromAod);
+  }, () => dimmed);
 
   signalReady(wrap);
 }
@@ -638,7 +734,7 @@ function bindSlideToUnlock(wrap, onSlid, wakeFromAod) {
 
   thumb.addEventListener('pointerdown', (e) => {
     if (e.button !== undefined && e.button !== 0) return;
-    wakeFromAod?.();
+    if (typeof wakeFromAod === 'function' && wakeFromAod()) return;
     dragging = true;
     startX = e.clientX;
     maxX = Math.max(48, track.clientWidth - thumb.offsetWidth - 10);

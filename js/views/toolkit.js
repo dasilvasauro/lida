@@ -16,9 +16,86 @@ import { call, isNative } from '../native.js';
 import { play } from '../core/sound.js';
 import { haptic } from '../ui/haptics.js';
 
-let activeTab = 'alarmes';
+let activeTool = null; // null = hub de tiles | 'alarmes' | 'calc' | 'timers' | 'crono' | 'pomo'
 let tickId = null;
 const stopTick = () => { if (tickId) { clearInterval(tickId); tickId = null; } };
+
+const TOOLS = [
+  ['alarmes', 'Alarmes', 'alarm'],
+  ['calc', 'Calculadora', 'calc'],
+  ['timers', 'Timers', 'timer'],
+  ['crono', 'Cronômetro', 'stopwatch'],
+  ['pomo', 'Pomodoro', 'target'],
+];
+
+function toolMeta(id) {
+  const now = Date.now();
+  if (id === 'alarmes') {
+    const on = loadStandaloneAlarms().filter((a) => a.enabled);
+    if (!on.length) return { sub: 'Nenhum ativo', running: false };
+    const next = [...on].sort((a, b) => (a.hour * 60 + a.minute) - (b.hour * 60 + b.minute))[0];
+    return { sub: `${on.length} ativo${on.length > 1 ? 's' : ''} · ${fmtAlarmTime(next)}`, running: false };
+  }
+  if (id === 'calc') {
+    const h = loadCalcHistory();
+    return { sub: h.length ? `${h[0].expr} = ${h[0].result}` : 'Científica · histórico', running: false };
+  }
+  if (id === 'timers') {
+    const list = loadTimers();
+    const run = list.find((t) => t.running);
+    if (run) return { sub: fmtMs(timerRemainingMs(run, now)), running: true };
+    return { sub: list.length ? `${list.length} salvo${list.length > 1 ? 's' : ''}` : 'Contagem regressiva', running: false };
+  }
+  if (id === 'crono') {
+    const sw = loadStopwatch();
+    if (sw.running) return { sub: fmtMs(stopwatchTotalMs(sw)), running: true };
+    return { sub: sw.elapsedMs > 0 ? `${fmtMs(sw.elapsedMs)} · pausado` : 'Voltas e precisão', running: false };
+  }
+  if (id === 'pomo') {
+    const p = loadPomo();
+    const ph = p.phase === 'work' ? 'Foco' : p.phase === 'short' ? 'Curta' : 'Longa';
+    if (p.running && p.endsAt) return { sub: `${ph} · ${fmtMs(Math.max(0, p.endsAt - now))}`, running: true };
+    return { sub: `${p.workMin}/${p.shortMin} min`, running: false };
+  }
+  return { sub: '', running: false };
+}
+
+function renderHub(el) {
+  const drawTiles = () => {
+    el.innerHTML = `
+      <div class="tk-hub-head">
+        <h2>Toolkit</h2>
+        <p class="hint">Ferramentas independentes</p>
+      </div>
+      <div class="tk-tiles">
+        ${TOOLS.map(([id, lbl, ic], idx) => {
+          const m = toolMeta(id);
+          return `<button type="button" class="tk-tile${m.running ? ' is-running' : ''}${idx === 4 ? ' wide' : ''}" data-tk-open="${id}">
+            <div class="tk-tile-top">
+              <span class="tk-tile-ic">${icon(ic)}</span>
+              ${m.running ? '<i class="tk-live-dot" aria-hidden="true"></i>' : icon('right', 'sm')}
+            </div>
+            <b>${lbl}</b>
+            <small data-tk-meta="${id}">${esc(m.sub)}</small>
+          </button>`;
+        }).join('')}
+      </div>`;
+    el.querySelectorAll('[data-tk-open]').forEach((b) => {
+      b.onclick = () => { haptic('tap'); activeTool = b.dataset.tkOpen; toolkitView.render(el); };
+    });
+  };
+  drawTiles();
+  tickId = setInterval(() => {
+    if (!el.isConnected) return stopTick();
+    for (const [id] of TOOLS) {
+      const m = toolMeta(id);
+      const subEl = el.querySelector(`[data-tk-meta="${id}"]`);
+      const card = el.querySelector(`[data-tk-open="${id}"]`);
+      if (subEl) subEl.textContent = m.sub;
+      if (card) card.classList.toggle('is-running', m.running);
+    }
+  }, 1000);
+}
 
 export const toolkitView = {
   title: 'Toolkit',
@@ -26,27 +103,24 @@ export const toolkitView = {
   destroy: stopTick,
   render(el) {
     stopTick();
-    const tabs = [
-      ['alarmes', 'Alarmes', 'alarm'],
-      ['calc', 'Calc', 'calc'],
-      ['timers', 'Timers', 'timer'],
-      ['crono', 'Cronô.', 'stopwatch'],
-      ['pomo', 'Pomo', 'target'],
-    ];
+    if (!activeTool) {
+      renderHub(el);
+      return;
+    }
+    const found = TOOLS.find(([id]) => id === activeTool) || TOOLS[0];
     el.innerHTML = `
-      <div class="seg small tk-tabs" role="tablist">
-        ${tabs.map(([id, lbl, ic]) => `<button type="button" role="tab" class="${activeTab === id ? 'on' : ''}" aria-selected="${activeTab === id}" data-tk="${id}">${icon(ic, 'sm')}<span>${lbl}</span></button>`).join('')}
+      <div class="tk-tool-bar">
+        <button type="button" class="btn ghost small tk-back-btn" data-tk-back aria-label="Voltar ao Toolkit">${icon('back', 'sm')}<span>Toolkit</span></button>
+        <div class="tk-tool-title">${icon(found[2], 'sm')}<b>${found[1]}</b></div>
       </div>
       <div class="tk-body" data-tk-body></div>`;
-    el.querySelectorAll('[data-tk]').forEach((b) => {
-      b.onclick = () => { activeTab = b.dataset.tk; toolkitView.render(el); };
-    });
+    el.querySelector('[data-tk-back]').onclick = () => { haptic('tap'); activeTool = null; toolkitView.render(el); };
     const body = el.querySelector('[data-tk-body]');
-    if (activeTab === 'alarmes') renderAlarms(body);
-    else if (activeTab === 'calc') renderCalc(body);
-    else if (activeTab === 'timers') renderTimers(body);
-    else if (activeTab === 'crono') renderStopwatch(body);
-    else if (activeTab === 'pomo') renderPomo(body);
+    if (activeTool === 'alarmes') renderAlarms(body);
+    else if (activeTool === 'calc') renderCalc(body);
+    else if (activeTool === 'timers') renderTimers(body);
+    else if (activeTool === 'crono') renderStopwatch(body);
+    else if (activeTool === 'pomo') renderPomo(body);
   },
 };
 

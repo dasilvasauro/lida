@@ -114,6 +114,7 @@ const P = {
   shieldLock: '<path d="M12 3.5 5 6v5.5c0 4.2 3 7.6 7 9 4-1.4 7-4.8 7-9V6z"/><rect x="9.5" y="11" width="5" height="4" rx="1"/><path d="M10.5 11V9.5a1.5 1.5 0 0 1 3 0V11"/>',
   fingerprint: '<path d="M12 10.5v2a6 6 0 0 1-1.2 3.6M8.5 10.5a3.5 3.5 0 0 1 7 0v1.5a8.5 8.5 0 0 1-1.8 5.2M5.5 11a6.5 6.5 0 0 1 13 0c0 2.5-.7 4.7-2 6.5M8.8 18.8a8.5 8.5 0 0 0 2.2-5.8"/><path d="M7 15.5c-.4-1-.5-2-.5-3.2"/>',
   sliders: '<path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="2" fill="var(--bg)"/><circle cx="16" cy="12" r="2" fill="var(--bg)"/><circle cx="10" cy="18" r="2" fill="var(--bg)"/>',
+  bubbles: '<circle cx="12" cy="12" r="2.7"/><circle cx="12" cy="5.2" r="2"/><circle cx="12" cy="18.8" r="2"/><circle cx="5.9" cy="8.6" r="2"/><circle cx="18.1" cy="8.6" r="2"/><circle cx="5.9" cy="15.4" r="2"/><circle cx="18.1" cy="15.4" r="2"/>',
   eyeOff: '<path d="M3 3l18 18M10.6 10.6a2.5 2.5 0 0 0 2.8 2.8M9.9 5.2A9.8 9.8 0 0 1 12 5c6 0 9.5 7 9.5 7a16.5 16.5 0 0 1-3.1 4.1M6.3 6.3A16 16 0 0 0 2.5 12s3.5 7 9.5 7a9.7 9.7 0 0 0 4.4-1"/>',
 };
 export const icon = (n, cls = '') =>

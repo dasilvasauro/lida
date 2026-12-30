@@ -18,7 +18,7 @@ const { THEMES, isFreeTheme, FONTS, FONT_ORDER, resolveTheme, defaultGlassPrefs,
 const { ALL_PAGES, defaultPagesConfig, movePage, togglePageHidden, activePagesList } = await import('../js/core/launcher-pages.js');
 const { parseNatural, normalizeSpokenPt, createDictionary, setAlias, removeAlias, learnFromTask, rejectSuggestion, listLearnedRules } = await import('../js/core/nlp.js');
 const { evalCalc, stopwatchTotalMs, fmtMs, defaultPomo, nextPomoPhase, loadStandaloneAlarms, saveStandaloneAlarms, createAlarm, fmtAlarmTime } = await import('../js/core/toolkit.js');
-const { defaultAppsConfig, addPinnedApp, removePinnedApp, renameAppAlias, createFolder, moveAppToFolder, deleteFolder, groupedApps, displayAppName } = await import('../js/core/launcher-apps.js');
+const { defaultAppsConfig, addPinnedApp, removePinnedApp, renameAppAlias, createFolder, setFolderColor, setDisplayMode, moveAppToFolder, deleteFolder, groupedApps, displayAppName } = await import('../js/core/launcher-apps.js');
 const { defaultRule, defaultTimeControlPrefs, loadProtectedBankApps, saveProtectedBankApps, computeDimState, isInSchedule, isStrictActive, MAX_DIM_ALPHA } = await import('../js/core/wellbeing.js');
 const { defaultRestPrefs, REST_CLOCK_STYLES, timeInWordsPt, validateRestSecret, setRestLock, verifyRestSecret, hasRestLockConfigured } = await import('../js/core/rest.js');
 
@@ -112,8 +112,13 @@ test('launcher-apps: pastas, renomear estilo Niagara e remoção', () => {
   cfg = addPinnedApp(cfg, { packageName: 'com.whatsapp', label: 'WhatsApp' });
   cfg = renameAppAlias(cfg, 'com.whatsapp', 'Comunicação');
   assert.equal(displayAppName(cfg.pinned[0]), 'Comunicação');
-  cfg = createFolder(cfg, 'Social');
+  cfg = createFolder(cfg, 'Social', '#7C8CFF');
   const fid = cfg.folders[0].id;
+  assert.equal(cfg.folders[0].color, '#7C8CFF');
+  cfg = setFolderColor(cfg, fid, '#5FE3B5');
+  assert.equal(cfg.folders[0].color, '#5FE3B5');
+  cfg = setDisplayMode(cfg, 'watch');
+  assert.equal(cfg.displayMode, 'watch');
   cfg = moveAppToFolder(cfg, 'com.whatsapp', fid);
   assert.equal(groupedApps(cfg).folders[0].apps.length, 1);
   cfg = deleteFolder(cfg, fid);

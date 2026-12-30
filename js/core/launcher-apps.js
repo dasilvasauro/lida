@@ -4,9 +4,22 @@ import { uid } from '../lib/util.js';
 
 const KEY = 'lida.launcher.apps.v1';
 
+export const FOLDER_COLORS = [
+  { id: 'default', label: 'Padrão', hex: '' },
+  { id: 'indigo', label: 'Índigo', hex: '#7C8CFF' },
+  { id: 'mint', label: 'Menta', hex: '#5FE3B5' },
+  { id: 'rose', label: 'Rosa', hex: '#FF7A90' },
+  { id: 'amber', label: 'Âmbar', hex: '#FFB347' },
+  { id: 'sky', label: 'Céu', hex: '#54C7FC' },
+  { id: 'lavender', label: 'Lavanda', hex: '#B78BFF' },
+  { id: 'coral', label: 'Coral', hex: '#FF6B6B' },
+];
+
+export const DISPLAY_MODES = ['icons', 'watch', 'text'];
+
 export function defaultAppsConfig() {
   return {
-    displayMode: 'icons', // 'icons' | 'text'
+    displayMode: 'icons', // 'icons' | 'watch' | 'text'
     pinned: [],
     folders: [],
   };
@@ -18,7 +31,7 @@ export function loadAppsConfig() {
     if (!raw) return defaultAppsConfig();
     const p = JSON.parse(raw);
     return {
-      displayMode: p.displayMode === 'text' ? 'text' : 'icons',
+      displayMode: DISPLAY_MODES.includes(p.displayMode) ? p.displayMode : 'icons',
       pinned: Array.isArray(p.pinned) ? p.pinned : [],
       folders: Array.isArray(p.folders) ? p.folders : [],
     };
@@ -33,7 +46,7 @@ export function saveAppsConfig(cfg) {
 }
 
 export const displayAppName = (app) => String(app?.alias || '').trim() || String(app?.label || app?.packageName || 'App');
-export const setDisplayMode = (cfg, mode) => ({ ...cfg, displayMode: mode === 'text' ? 'text' : 'icons' });
+export const setDisplayMode = (cfg, mode) => ({ ...cfg, displayMode: DISPLAY_MODES.includes(mode) ? mode : 'icons' });
 
 export function addPinnedApp(cfg, app, { folderId = null, alias = '' } = {}) {
   if (!app?.packageName) return cfg;
@@ -56,12 +69,17 @@ export const renameAppAlias = (cfg, packageName, alias) => ({
   pinned: cfg.pinned.map((a) => (a.packageName === packageName ? { ...a, alias: String(alias || '').trim() } : a)),
 });
 
-export function createFolder(cfg, name) {
+export function createFolder(cfg, name, color = '') {
   const clean = String(name || '').trim();
   if (!clean) return cfg;
   const order = cfg.folders.reduce((m, f) => Math.max(m, f.order ?? 0), 0) + 1;
-  return { ...cfg, folders: [...cfg.folders, { id: `fld_${uid(6)}`, name: clean, order }] };
+  return { ...cfg, folders: [...cfg.folders, { id: `fld_${uid(6)}`, name: clean, color: String(color || ''), order }] };
 }
+
+export const setFolderColor = (cfg, folderId, color) => ({
+  ...cfg,
+  folders: cfg.folders.map((f) => (f.id === folderId ? { ...f, color: String(color || '') } : f)),
+});
 
 export const renameFolder = (cfg, folderId, name) => {
   const clean = String(name || '').trim();
