@@ -310,7 +310,7 @@ export function saveStopwatch(sw) {
   return lsWrite(SW_KEY(), sw);
 }
 export function stopwatchTotalMs(sw, nowMs = Date.now()) {
-  return (sw.elapsedMs || 0) + (sw.running && sw.startedAt ? Math.max(0, nowMs - sw.startedAt) : 0);
+  return (sw.elapsedMs || 0) + (sw.running && sw.startedAt != null ? Math.max(0, nowMs - sw.startedAt) : 0);
 }
 export function toggleStopwatch(sw, nowMs = Date.now()) {
   if (sw.running) return { ...sw, running: false, elapsedMs: stopwatchTotalMs(sw, nowMs), startedAt: null };

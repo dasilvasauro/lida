@@ -271,47 +271,7 @@ export function parseNatural(input, { today, nowDate = null, projects = [], tags
     return true;
   };
 
-  /* 1. Repetições ricas */
-  take(/\s(todos os dias|todo dia|diariamente)(?=\s)/, (_, raw) => {
-    out.recurrence = { type: 'daily', every: 1 };
-    addChip('recurrence', shortRecLabel(out.recurrence), raw);
-  });
-  take(/\s(?:a cada|de) (\d{1,3})(?: em \1)? dias?(?=\s)/, (m, raw) => {
-    const n = Number(m[1]);
-    if (n < 1 || n > 365) return false;
-    out.recurrence = { type: 'daily', every: n };
-    addChip('recurrence', shortRecLabel(out.recurrence), raw);
-  });
-  take(/\s(dias uteis|todo dia util|de segunda a sexta(?:-feira)?)(?=\s)/, (_, raw) => {
-    out.recurrence = { type: 'weekly', weekdays: [1, 2, 3, 4, 5], every: 1 };
-    addChip('recurrence', 'Dias úteis', raw);
-  });
-  take(/\s(todo fim de semana|todos os fins de semana|fins de semana)(?=\s)/, (_, raw) => {
-    out.recurrence = { type: 'weekly', weekdays: [0, 6], every: 1 };
-    addChip('recurrence', 'Fins de semana', raw);
-  });
-  take(/\s(quinzenalmente|a cada duas semanas|de duas em duas semanas)(?=\s)/, (_, raw) => {
-    out.recurrence = { type: 'weekly', every: 2, weekdays: [weekday(today)] };
-    addChip('recurrence', 'A cada 2 sem', raw);
-  });
-  take(/\s(?:a cada|de) (\d{1,2})(?: em \1)? semanas?(?=\s)/, (m, raw) => {
-    const n = Number(m[1]);
-    if (n < 1 || n > 52) return false;
-    out.recurrence = { type: 'weekly', every: n, weekdays: [weekday(today)] };
-    addChip('recurrence', shortRecLabel(out.recurrence), raw);
-  });
-  const ONE_WD = `${WD_RE}s?`;
-  take(new RegExp(`\\s(?:toda|todo|todas as|todos os) (${ONE_WD}(?:(?:, ?| e )${ONE_WD})*)(?=\\s)`), (m, raw) => {
-    const days = [...new Set([...m[1].matchAll(new RegExp(WD_RE, 'g'))].map((x) => WD[x[1]]))].sort((a, b) => a - b);
-    if (!days.length) return false;
-    out.recurrence = { type: 'weekly', weekdays: days, every: 1 };
-    out.due = days.map((d) => nextWeekday(today, d, true)).sort()[0];
-    addChip('recurrence', shortRecLabel(out.recurrence), raw);
-  });
-  take(/\s(toda semana|semanalmente)(?=\s)/, (_, raw) => {
-    out.recurrence = { type: 'weekly', weekdays: [weekday(out.due || today)], every: 1 };
-    addChip('recurrence', 'Semanal', raw);
-  });
+  /* 1. Repetições ricas (mais específicas antes das genéricas) */
   take(/\s(?:todo )?dia (\d{1,2}) (?:de )?todo mes(?=\s)/, (m, raw) => {
     const dom = Number(m[1]);
     if (dom < 1 || dom > 31) return false;
@@ -324,21 +284,83 @@ export function parseNatural(input, { today, nowDate = null, projects = [], tags
     out.recurrence = { type: 'monthly', dayOfMonth: dom, every: 1 };
     addChip('recurrence', shortRecLabel(out.recurrence), raw);
   });
-  take(/\s(?:a cada|de) (\d{1,2})(?: em \1)? meses?(?=\s)/, (m, raw) => {
-    const n = Number(m[1]);
-    if (n < 1 || n > 24) return false;
-    out.recurrence = { type: 'monthly', every: n, dayOfMonth: Number((out.due || today).slice(8)) };
-    addChip('recurrence', shortRecLabel(out.recurrence), raw);
-  });
-  take(/\s(todo mes|mensalmente)(?=\s)/, (_, raw) => {
-    out.recurrence = { type: 'monthly', every: 1, dayOfMonth: Number((out.due || today).slice(8)) };
-    addChip('recurrence', 'Mensal', raw);
-  });
-  take(/\s(todo ano|anualmente)(?=\s)/, (_, raw) => {
-    const base = out.due || today;
-    out.recurrence = { type: 'yearly', every: 1, dayOfMonth: Number(base.slice(8)), monthOfYear: Number(base.slice(5, 7)) - 1 };
-    addChip('recurrence', 'Anual', raw);
-  });
+  if (!out.recurrence) {
+    take(/\s(todos os dias|todo dia|diariamente)(?=\s)/, (_, raw) => {
+      out.recurrence = { type: 'daily', every: 1 };
+      addChip('recurrence', shortRecLabel(out.recurrence), raw);
+    });
+  }
+  if (!out.recurrence) {
+    take(/\s(?:a cada|de) (\d{1,3})(?: em \1)? dias?(?=\s)/, (m, raw) => {
+      const n = Number(m[1]);
+      if (n < 1 || n > 365) return false;
+      out.recurrence = { type: 'daily', every: n };
+      addChip('recurrence', shortRecLabel(out.recurrence), raw);
+    });
+  }
+  if (!out.recurrence) {
+    take(/\s(dias uteis|todo dia util|de segunda a sexta(?:-feira)?)(?=\s)/, (_, raw) => {
+      out.recurrence = { type: 'weekly', weekdays: [1, 2, 3, 4, 5], every: 1 };
+      addChip('recurrence', 'Dias úteis', raw);
+    });
+  }
+  if (!out.recurrence) {
+    take(/\s(todo fim de semana|todos os fins de semana|fins de semana)(?=\s)/, (_, raw) => {
+      out.recurrence = { type: 'weekly', weekdays: [0, 6], every: 1 };
+      addChip('recurrence', 'Fins de semana', raw);
+    });
+  }
+  if (!out.recurrence) {
+    take(/\s(quinzenalmente|a cada duas semanas|de duas em duas semanas)(?=\s)/, (_, raw) => {
+      out.recurrence = { type: 'weekly', every: 2, weekdays: [weekday(today)] };
+      addChip('recurrence', 'A cada 2 sem', raw);
+    });
+  }
+  if (!out.recurrence) {
+    take(/\s(?:a cada|de) (\d{1,2})(?: em \1)? semanas?(?=\s)/, (m, raw) => {
+      const n = Number(m[1]);
+      if (n < 1 || n > 52) return false;
+      out.recurrence = { type: 'weekly', every: n, weekdays: [weekday(today)] };
+      addChip('recurrence', shortRecLabel(out.recurrence), raw);
+    });
+  }
+  const ONE_WD = `${WD_RE}s?`;
+  if (!out.recurrence) {
+    take(new RegExp(`\\s(?:toda|todo|todas as|todos os) (${ONE_WD}(?:(?:, ?| e )${ONE_WD})*)(?=\\s)`), (m, raw) => {
+      const days = [...new Set([...m[1].matchAll(new RegExp(WD_RE, 'g'))].map((x) => WD[x[1]]))].sort((a, b) => a - b);
+      if (!days.length) return false;
+      out.recurrence = { type: 'weekly', weekdays: days, every: 1 };
+      out.due = days.map((d) => nextWeekday(today, d, true)).sort()[0];
+      addChip('recurrence', shortRecLabel(out.recurrence), raw);
+    });
+  }
+  if (!out.recurrence) {
+    take(/\s(toda semana|semanalmente)(?=\s)/, (_, raw) => {
+      out.recurrence = { type: 'weekly', weekdays: [weekday(out.due || today)], every: 1 };
+      addChip('recurrence', 'Semanal', raw);
+    });
+  }
+  if (!out.recurrence) {
+    take(/\s(?:a cada|de) (\d{1,2})(?: em \1)? meses?(?=\s)/, (m, raw) => {
+      const n = Number(m[1]);
+      if (n < 1 || n > 24) return false;
+      out.recurrence = { type: 'monthly', every: n, dayOfMonth: Number((out.due || today).slice(8)) };
+      addChip('recurrence', shortRecLabel(out.recurrence), raw);
+    });
+  }
+  if (!out.recurrence) {
+    take(/\s(todo mes|mensalmente)(?=\s)/, (_, raw) => {
+      out.recurrence = { type: 'monthly', every: 1, dayOfMonth: Number((out.due || today).slice(8)) };
+      addChip('recurrence', 'Mensal', raw);
+    });
+  }
+  if (!out.recurrence) {
+    take(/\s(todo ano|anualmente)(?=\s)/, (_, raw) => {
+      const base = out.due || today;
+      out.recurrence = { type: 'yearly', every: 1, dayOfMonth: Number(base.slice(8)), monthOfYear: Number(base.slice(5, 7)) - 1 };
+      addChip('recurrence', 'Anual', raw);
+    });
+  }
 
   /* 2. Intervalo "das HHh às HHh" (gera horário + duração + kind: 'timed') */
   take(/\s(?:das|de) (\d{1,2})(?::(\d{2})|h(\d{2})?)?\s+(?:as|a|ate(?: as)?)\s+(\d{1,2})(?::(\d{2})|h(\d{2})?)?(?=\s)/, (m, raw) => {
