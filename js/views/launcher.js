@@ -30,7 +30,7 @@ import { shopView } from './shop.js';
 
 export const HOME_INDEX = 2;
 
-const PAGES = [
+const getPages = () => [
   { id: 'widgets', label: 'Widgets', ic: 'widgets', view: widgetsView },
   { id: 'apps', label: 'Apps', ic: 'apps', view: appsView },
   { id: 'hoje', label: 'Início', ic: 'home', view: null }, // renderHome abaixo
@@ -40,11 +40,11 @@ const PAGES = [
   { id: 'eu', label: 'Eu', ic: 'user', view: meView },
 ];
 
-const OVERLAY_VIEWS = {
+const getOverlayViews = () => ({
   ajustes: settingsView,
   loja: shopView,
   'bem-estar': wellbeingView,
-};
+});
 
 let activeIndex = HOME_INDEX;
 let activeOverlay = null;
@@ -63,8 +63,9 @@ export function launcherActiveIndex() {
 
 export function launcherGoTo(target) {
   if (!pagerEl) return;
-  const idx = typeof target === 'number' ? target : PAGES.findIndex((p) => p.id === target);
-  if (idx < 0 || idx >= PAGES.length) return;
+  const pages = getPages();
+  const idx = typeof target === 'number' ? target : pages.findIndex((p) => p.id === target);
+  if (idx < 0 || idx >= pages.length) return;
   closeOverlay();
   activeIndex = idx;
   const w = pagerEl.clientWidth || window.innerWidth;
@@ -75,7 +76,7 @@ export function launcherGoTo(target) {
 }
 
 export function launcherOpenOverlay(routeId) {
-  const v = OVERLAY_VIEWS[routeId];
+  const v = getOverlayViews()[routeId];
   if (!v) return false;
   activeOverlay = routeId;
   const ov = document.getElementById('ln-overlay');
@@ -167,15 +168,18 @@ function pushLockScreenSummary() {
 export function mountLauncherShell() {
   weatherData = getCachedWeather();
   document.body.classList.add('is-launcher');
+  app.actions.openDictionary = () => openDictionarySheet(P());
+  app.actions.openWeather = () => openWeatherSheet();
+  const pages = getPages();
 
   document.getElementById('app').innerHTML = `
     <div class="ln-root">
       <div class="ln-pager" data-ln-pager>
-        ${PAGES.map((p) => `<section class="ln-page" data-page="${p.id}" aria-label="${esc(p.label)}"><div class="ln-page-inner" data-inner="${p.id}"></div></section>`).join('')}
+        ${pages.map((p) => `<section class="ln-page" data-page="${p.id}" aria-label="${esc(p.label)}"><div class="ln-page-inner" data-inner="${p.id}"></div></section>`).join('')}
       </div>
       <footer class="ln-dots-bar" aria-label="Páginas do launcher">
         <div class="ln-dots" data-ln-dots>
-          ${PAGES.map((p, i) => `<button type="button" class="ln-dot${i === HOME_INDEX ? ' on' : ''}" data-dot="${i}" aria-label="${esc(p.label)}" title="${esc(p.label)}"></button>`).join('')}
+          ${pages.map((p, i) => `<button type="button" class="ln-dot${i === HOME_INDEX ? ' on' : ''}" data-dot="${i}" aria-label="${esc(p.label)}" title="${esc(p.label)}"></button>`).join('')}
         </div>
       </footer>
       <div class="ln-overlay" id="ln-overlay" hidden>
@@ -198,7 +202,7 @@ export function mountLauncherShell() {
     scrollT = setTimeout(() => {
       const pageW = pagerEl.clientWidth || 1;
       const idx = Math.round(pagerEl.scrollLeft / pageW);
-      if (idx !== activeIndex && idx >= 0 && idx < PAGES.length) {
+      if (idx !== activeIndex && idx >= 0 && idx < pages.length) {
         activeIndex = idx;
         updateDots();
         syncWidgets();
@@ -248,27 +252,58 @@ function updateDots() {
 
 export function renderAllLauncherPages() {
   paintHome();
-  for (const p of PAGES) {
+  for (const p of getPages()) {
     if (!p.view) continue;
     const target = document.querySelector(`[data-inner="${p.id}"]`);
-    if (target) p.view.render(target);
+    if (target) {
+      try {
+        const res = p.view.render(target);
+        if (res && typeof res.catch === 'function') res.catch((e) => console.warn('[launcher]', p.id, e));
+      } catch (e) {
+        console.warn('[launcher]', p.id, e);
+      }
+    }
   }
-  if (activeOverlay && OVERLAY_VIEWS[activeOverlay]) {
+  const ovViews = getOverlayViews();
+  if (activeOverlay && ovViews[activeOverlay]) {
     const body = document.querySelector('[data-ov-body]');
-    if (body) OVERLAY_VIEWS[activeOverlay].render(body);
+    if (body) {
+      try {
+        const res = ovViews[activeOverlay].render(body);
+        if (res && typeof res.catch === 'function') res.catch((e) => console.warn('[launcher]', activeOverlay, e));
+      } catch (e) {
+        console.warn('[launcher]', activeOverlay, e);
+      }
+    }
   }
 }
 
 export function rerenderLauncherDynamic() {
   paintHome();
+  const pages = getPages();
   for (const id of ['planejar', 'habitos', 'eu']) {
-    const p = PAGES.find((x) => x.id === id);
+    const p = pages.find((x) => x.id === id);
     const target = document.querySelector(`[data-inner="${id}"]`);
-    if (p?.view && target) p.view.render(target);
+    if (p?.view && target) {
+      try {
+        const res = p.view.render(target);
+        if (res && typeof res.catch === 'function') res.catch((e) => console.warn('[launcher]', id, e));
+      } catch (e) {
+        console.warn('[launcher]', id, e);
+      }
+    }
   }
-  if (activeOverlay && OVERLAY_VIEWS[activeOverlay]) {
+  const ovViews = getOverlayViews();
+  if (activeOverlay && ovViews[activeOverlay]) {
     const body = document.querySelector('[data-ov-body]');
-    if (body) OVERLAY_VIEWS[activeOverlay].render(body);
+    if (body) {
+      try {
+        const res = ovViews[activeOverlay].render(body);
+        if (res && typeof res.catch === 'function') res.catch((e) => console.warn('[launcher]', activeOverlay, e));
+      } catch (e) {
+        console.warn('[launcher]', activeOverlay, e);
+      }
+    }
   }
 }
 

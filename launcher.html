@@ -24,6 +24,19 @@
   <div id="gate" hidden></div>
   <div id="app"></div>
   <noscript>O Lida Launcher precisa de JavaScript.</noscript>
+  <script>
+    (function(){
+      function showBootErr(msg){
+        var b=document.getElementById('boot');if(b)b.remove();
+        var g=document.getElementById('gate');if(!g)return;
+        g.hidden=false;
+        g.innerHTML='<div class="gate-card"><h1 class="brand-heading"><span>Lida</span><span class="edition-tag">Launcher</span></h1><p class="gate-lead"></p><button class="btn primary wide" onclick="location.reload()">Tentar de novo</button></div>';
+        g.querySelector('.gate-lead').textContent='Erro ao iniciar: '+String(msg||'erro desconhecido');
+      }
+      window.addEventListener('error',function(e){if(document.getElementById('boot'))showBootErr(e&&e.message||e);});
+      window.addEventListener('unhandledrejection',function(e){if(document.getElementById('boot'))showBootErr(e&&e.reason&&(e.reason.message||e.reason));});
+    })();
+  </script>
   <script src="js/vendor/capacitor.js"></script>
   <script type="module" src="js/main.js"></script>
 </body>

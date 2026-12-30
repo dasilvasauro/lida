@@ -169,3 +169,10 @@ test('wellbeing: escurecimento gradual, bloqueio, horários e modo estrito', () 
   assert.equal(isStrictActive({ strictModeUntil: 5000 }, 1000), true);
   assert.equal(isStrictActive({ strictModeUntil: 500 }, 1000), false);
 });
+
+test('boot: settings.js e launcher.js carregam sem erro de ciclo/TDZ', async () => {
+  const settings = await import('../js/views/settings.js');
+  const launcher = await import('../js/views/launcher.js');
+  assert.equal(typeof settings.settingsView?.render, 'function');
+  assert.equal(typeof launcher.mountLauncherShell, 'function');
+});

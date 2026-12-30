@@ -48,7 +48,9 @@ public class LidaWidgetHostPlugin extends Plugin {
         if (widgetHost != null) return;
         widgetManager = AppWidgetManager.getInstance(activity);
         widgetHost = new AppWidgetHost(activity, HOST_ID);
-        widgetHost.startListening();
+        try {
+            widgetHost.startListening();
+        } catch (Exception ignored) {}
 
         containerScroll = new ScrollView(activity);
         containerScroll.setVisibility(View.GONE);
@@ -72,6 +74,9 @@ public class LidaWidgetHostPlugin extends Plugin {
                 widgetHost.stopListening();
             } catch (Exception ignored) {}
         }
+        widgetHost = null;
+        containerScroll = null;
+        containerList = null;
     }
 
     @PluginMethod

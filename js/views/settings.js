@@ -32,7 +32,6 @@ import { MODUS, useItemEvent, THEME_PRICES } from '../core/game.js';
 import { WD_LETTER, WD_SHORT } from '../lib/util.js';
 import { isEssential, isLauncher, appName, lsKey } from '../edition.js';
 import { openDefaultLauncherSettings } from '../core/launcher-apps.js';
-import { openDictionarySheet, openWeatherSheet } from './launcher.js';
 import { call } from '../native.js';
 
 const toggle = (name, on, label) => `<span class="toggle"><input type="checkbox" data-${name}${on ? ' checked' : ''} aria-label="${esc(label)}"><i></i></span>`;
@@ -388,8 +387,8 @@ function bindLauncherSettings(el) {
     openDefaultLauncherSettings();
   });
   el.querySelector('[data-ln-wb-go]')?.addEventListener('click', () => { location.hash = 'bem-estar'; });
-  el.querySelector('[data-ln-dict-go]')?.addEventListener('click', () => openDictionarySheet(P()));
-  el.querySelector('[data-ln-weather-go]')?.addEventListener('click', () => openWeatherSheet());
+  el.querySelector('[data-ln-dict-go]')?.addEventListener('click', () => app.actions.openDictionary?.());
+  el.querySelector('[data-ln-weather-go]')?.addEventListener('click', () => app.actions.openWeather?.());
   el.querySelector('[data-ln-lock]')?.addEventListener('click', async () => {
     let mode = 'off';
     if (isNative()) {

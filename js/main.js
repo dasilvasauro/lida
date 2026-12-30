@@ -827,7 +827,8 @@ Object.assign(app.actions, {
       await app.sync.start();
       if (isEssential() && prov === 'microsoft') syncMicrosoftCalendar({ force: true }).catch(() => {});
       toast('Conta conectada. Seus dados estão sendo enviados, já cifrados.');
-      shell();
+      if (isLauncher()) mountLauncherShell();
+      else shell();
       updateNavMode();
       route();
     } catch (e) {
