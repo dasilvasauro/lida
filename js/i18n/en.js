@@ -2190,4 +2190,7 @@ export default {
   'Lista de bancos protegidos atualizada.': 'Protected banking apps list updated.',
   'Acessibilidade (opcional · desative se seu banco bloquear Pix)': 'Accessibility (optional · turn off if your bank blocks Pix)',
   'Nenhum aplicativo encontrado.': 'No app found.',
+  'Sem Acessibilidade e sem overlays em BTG, Bradesco, Nubank, Itaú, BB, Inter, Santander, Caixa, carteiras e Pix': 'No Accessibility and no overlays in BTG, Bradesco, Nubank, Itaú, BB, Inter, Santander, Caixa, wallets, and Pix',
+  'Dynamic Island e escurecimento gradual': 'Dynamic Island and gradual dimming',
+  'Ative Sobrepor a outros apps primeiro.': 'Enable Display over other apps first.',
 };

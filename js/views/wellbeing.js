@@ -48,20 +48,10 @@ export const wellbeingView = {
           <div class="set-list">
             <div class="set-row">
               ${icon('shieldLock')}
-              <span class="grow">Escudo automático de bancos<small>Desliga overlays e leitura de tela em BTG, Bradesco, Nubank, Itaú, BB, Inter, Santander, Caixa, carteiras e Pix</small></span>
-              <span class="badge pos">${guard.bankSafeModeActive ? 'Modo Bancos' : 'Ativo'}</span>
+              <span class="grow">Escudo automático de bancos<small>Sem Acessibilidade e sem overlays em BTG, Bradesco, Nubank, Itaú, BB, Inter, Santander, Caixa, carteiras e Pix</small></span>
+              <span class="badge pos">Ativo</span>
             </div>
-            ${guard.accessibility
-              ? `<button type="button" class="set-row" data-wb-bank-safe>${icon('check')}<span class="grow">Modo Compatível com Bancos<small>Desativa a Acessibilidade em 1 toque e mantém a Dynamic Island e o escurecimento ativos via Acesso de uso</small></span><span class="badge">Ativar</span></button>`
-              : guard.bankSafeModeActive
-                ? `<div class="set-row">${icon('check')}<span class="grow">Modo Compatível com Bancos ativo<small>Acessibilidade desligada — sem alerta de risco no BTG, Bradesco e Pix</small></span><span class="badge pos">OK</span></div>`
-                : ''
-            }
             <button type="button" class="set-row" data-wb-bank-apps>${icon('apps')}<span class="grow">Apps bancários protegidos extras<small>Adicione cooperativas ou bancos regionais fora da lista automática</small></span>${icon('right', 'sm')}</button>
-            ${guard.deviceAdmin
-              ? `<button type="button" class="set-row" data-wb-rm-admin>${icon('lock')}<span class="grow">Desativar Administrador do dispositivo<small>Alguns apps bancários também checam esta permissão</small></span><span class="badge">Desativar</span></button>`
-              : ''
-            }
           </div>
         </section>
 
@@ -71,9 +61,7 @@ export const wellbeingView = {
             ${permRow('defaultLauncher', 'Launcher padrão', 'Tela inicial do Android', guard.isDefaultLauncher)}
             ${permRow('battery', 'Sem restrições de bateria', 'Impede a One UI de encerrar o serviço', guard.batteryUnrestricted)}
             ${permRow('usage', 'Acesso de uso', 'Métricas de tempo de tela', guard.usageAccess)}
-            ${permRow('overlay', 'Sobrepor a outros apps', 'Escurecimento gradual da tela', guard.overlay)}
-            ${permRow('accessibility', 'Acessibilidade (opcional)', 'Desative se seu banco alertar sobre Pix', guard.accessibility)}
-            ${permRow('admin', 'Administrador do dispositivo', 'Dificulta desinstalação', guard.deviceAdmin)}
+            ${permRow('overlay', 'Sobrepor a outros apps', 'Dynamic Island e escurecimento gradual', guard.overlay)}
             ${permRow('microphone', 'Microfone', 'Criar tarefas por voz', guard.microphone)}
             ${permRow('calendar', 'Calendário nativo', 'Google, Samsung e Outlook', guard.calendar)}
           </div>
@@ -134,33 +122,9 @@ export const wellbeingView = {
       el.querySelector('[data-wb-test-dim]').onclick = async () => {
         if (!isNative()) return toast('Disponível no APK Android.');
         const res = await previewDimming(8);
-        if (!res?.accessibilityEnabled && !res?.overlayGranted) return toast('Ative Sobrepor a outros apps ou Acessibilidade primeiro.');
+        if (!res?.overlayGranted) return toast('Ative Sobrepor a outros apps primeiro.');
         toast('Escurecimento de teste iniciado (8s).');
       };
-      el.querySelector('[data-wb-bank-safe]')?.addEventListener('click', async () => {
-        if (!isNative()) return toast('Disponível no APK Android.');
-        const res = await disableAccessibilityForBanking();
-        if (res?.ok) {
-          toast('Acessibilidade desativada! Modo Compatível com Bancos ativo.');
-          setTimeout(refreshGuard, 400);
-        } else if (res?.reason === 'strict') {
-          toast('Modo Estrito ativo.');
-        } else {
-          await openPermissionSettings('accessibility');
-        }
-      });
-      el.querySelector('[data-wb-rm-admin]')?.addEventListener('click', async () => {
-        if (!isNative()) return toast('Disponível no APK Android.');
-        const res = await removeDeviceAdmin();
-        if (res?.ok) {
-          toast('Administrador do dispositivo desativado.');
-          setTimeout(refreshGuard, 400);
-        } else if (res?.reason === 'strict') {
-          toast('Modo Estrito ativo.');
-        } else {
-          await openPermissionSettings('admin');
-        }
-      });
       el.querySelector('[data-wb-bank-apps]')?.addEventListener('click', () => openBankAppsSheet());
       el.querySelectorAll('[data-perm]').forEach((b) => {
         b.onclick = async () => {

@@ -235,6 +235,7 @@ public final class BankSafeWellbeingMonitor {
                     if (!currentPkg.isEmpty()) lastSeenMap.put(currentPkg, now);
                     handler.removeCallbacks(tickRunnable);
                     tearDownOverlays();
+                    LidaRestPlugin.handleSystemScreenOff(context, MainActivity.getLiveInstance());
                 } else if (Intent.ACTION_SCREEN_ON.equals(action)) {
                     screenOn = true;
                     if (!currentPkg.isEmpty()) {
@@ -247,6 +248,7 @@ public final class BankSafeWellbeingMonitor {
                         handler.removeCallbacks(tickRunnable);
                         handler.post(tickRunnable);
                     }
+                    LidaRestPlugin.handleSystemScreenOn(context, MainActivity.getLiveInstance());
                 }
             }
         };

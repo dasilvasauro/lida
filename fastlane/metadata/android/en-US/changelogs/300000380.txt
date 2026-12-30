@@ -1,0 +1,5 @@
+Lida Launcher: new house icon, Banking/Pix & Play Protect compatibility
+
+• New: New friendly house icon for Lida Launcher in the Lida visual family.
+• Improvement: Lida Launcher now runs without Accessibility or Device Admin permissions: installs cleanly with Google Play Protect on and avoids risk alerts in banking and Pix apps.
+• Improvement: Unified fluid Dynamic Island, instant return to Home, and Rest Screen with Power-button zoom reveal and biometric background blur.

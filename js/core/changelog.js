@@ -4,6 +4,32 @@
 // en/es (opcional): { title, items: [textos na mesma ordem] } para quem usa o app em inglês ou espanhol.
 export const CHANGELOG = [
   {
+    v: '3.0.0-alfa.38',
+    date: '2026-12-30',
+    title: 'Lida Launcher: novo ícone, compatibilidade com Bancos/Pix e Play Protect',
+    items: [
+      ['novo', 'Novo ícone amigável do Lida Launcher em formato de casa na estética Lida.'],
+      ['melhoria', 'Lida Launcher agora roda 100% sem Acessibilidade nem Administrador do dispositivo: instala normalmente com Google Play Protect ativo e funciona sem alertas em apps bancários e Pix (BTG, Bradesco, Nubank, Itaú, BB, Inter, Santander, Caixa e carteiras).'],
+      ['melhoria', 'Dynamic Island unificada com animação fluida, retorno instantâneo para a Tela Inicial e Tela de Descanso com zoom suave pelo botão Power e blur na biometria.'],
+    ],
+    en: {
+      title: 'Lida Launcher: new house icon, Banking/Pix & Play Protect compatibility',
+      items: [
+        'New friendly house icon for Lida Launcher in the Lida visual family.',
+        'Lida Launcher now runs without Accessibility or Device Admin permissions: installs cleanly with Google Play Protect on and avoids risk alerts in banking and Pix apps.',
+        'Unified fluid Dynamic Island, instant return to Home, and Rest Screen with Power-button zoom reveal and biometric background blur.',
+      ],
+    },
+    es: {
+      title: 'Lida Launcher: nuevo ícono, compatibilidad con Bancos/Pix y Play Protect',
+      items: [
+        'Nuevo ícono amigable de casa para Lida Launcher con la estética de Lida.',
+        'Lida Launcher ahora funciona sin Accesibilidad ni Administrador del dispositivo: se instala sin bloqueos de Google Play Protect y sin alertas en apps bancarias y Pix.',
+        'Dynamic Island fluida unificada, regreso instantáneo al inicio y Pantalla de Descanso con zoom suave por botón de encendido y desenfoque biométrico.',
+      ],
+    },
+  },
+  {
     v: '3.0.0-alfa.37',
     date: '2026-12-15',
     title: 'Tarefas repetidas sem duplicatas',

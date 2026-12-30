@@ -1,0 +1,6 @@
+Lida Launcher: novo ícone, compatibilidade com Bancos/Pix e Play Protect
+
+• Novo: Novo ícone amigável do Lida Launcher em formato de casa na estética Lida.
+• Melhoria: Lida Launcher agora roda 100% sem Acessibilidade nem Administrador do dispositivo: instala normalmente com Google Play Protect ativo e funciona sem alertas em apps bancários e Pix (BTG, Bradesco, Nubank, Itaú, BB, Inter, Santander, Caixa e carteiras).
+• Melhoria: Dynamic…
+Mais em Ajustes > Novidades e correções.
