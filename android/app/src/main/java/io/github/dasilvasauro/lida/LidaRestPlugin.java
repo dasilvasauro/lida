@@ -86,20 +86,6 @@ public class LidaRestPlugin extends Plugin {
         return aodActive && (proximityCovered || (System.currentTimeMillis() - proximityUncoveredAtMs < 320L));
     }
 
-    /**
-     * Rejeita toques de bolso, palma ou braço enquanto mantém o toque livre com ponta de dedo.
-     * - multi-toque (pointerCount > 1)
-     * - ferramenta identificada como palma (API 33+)
-     * - área larga em dp (touchMajorDp > 82f) ou fração alta (0.30f < size <= 1.0f)
-     */
-    public static boolean isAccidentalAodTouch(int pointerCount, float touchMajorDp, float size, boolean isPalmTool) {
-        if (pointerCount > 1) return true;
-        if (isPalmTool) return true;
-        if (touchMajorDp > 82f) return true;
-        if (size > 0.30f && size <= 1.0f) return true;
-        return false;
-    }
-
     @PluginMethod
     public void syncRestConfig(PluginCall call) {
         boolean enabled;

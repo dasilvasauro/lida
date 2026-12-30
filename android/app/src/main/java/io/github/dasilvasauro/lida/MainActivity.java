@@ -230,7 +230,7 @@ public class MainActivity extends BridgeActivity {
             float majorDp = ev.getTouchMajor(0) / Math.max(1f, density);
             float size = ev.getSize(0);
             boolean isPalm = Build.VERSION.SDK_INT >= 33 && ev.getToolType(0) == MotionEvent.TOOL_TYPE_PALM;
-            if (LidaRestPlugin.isAccidentalAodTouch(ev.getPointerCount(), majorDp, size, isPalm)) {
+            if (WellbeingLogic.isAccidentalAodTouch(ev.getPointerCount(), majorDp, size, isPalm)) {
                 aodGestureRejected = true;
                 MotionEvent cancel = MotionEvent.obtain(ev);
                 cancel.setAction(MotionEvent.ACTION_CANCEL);

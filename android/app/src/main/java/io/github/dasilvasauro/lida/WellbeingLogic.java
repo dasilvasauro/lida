@@ -251,6 +251,18 @@ public final class WellbeingLogic {
         return Math.max(minTopPx, Math.min(maxTop, top));
     }
 
+    /**
+     * Rejeita toques de bolso, palma ou braço enquanto mantém o toque livre com ponta de dedo.
+     * Mantida em WellbeingLogic (sem imports Android) para ser testável via JUnit na JVM.
+     */
+    public static boolean isAccidentalAodTouch(int pointerCount, float touchMajorDp, float size, boolean isPalmTool) {
+        if (pointerCount > 1) return true;
+        if (isPalmTool) return true;
+        if (touchMajorDp > 82f) return true;
+        if (size > 0.30f && size <= 1.0f) return true;
+        return false;
+    }
+
     public static String tr(String lang, String pt, String en, String es) {
         if (lang != null) {
             String l = lang.toLowerCase(Locale.ROOT);
