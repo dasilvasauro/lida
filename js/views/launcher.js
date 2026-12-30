@@ -14,7 +14,8 @@ import { parseNatural, loadDictionary, saveDictionary, learnFromTask, rejectSugg
 import { getCachedWeather, fetchWeather, getWeatherPrefs, setWeatherPrefs, searchCity } from '../core/weather.js';
 import { getUsageStats, formatDuration } from '../core/wellbeing.js';
 import { loadPagesConfig, savePagesConfig, activePagesList, movePage, togglePageHidden, ALL_PAGES } from '../core/launcher-pages.js';
-import { openRestScreen, setRestWallpaperUrl } from './rest.js';
+import { openRestScreen, isRestOpen, setRestWallpaperUrl } from './rest.js';
+import { loadRestPrefs, hasRestLockConfigured } from '../core/rest.js';
 import { needsOnboarding, openOnboarding } from './onboarding.js';
 import { call, isNative, plugin } from '../native.js';
 import { taskList, bindTasks, onLongPress } from './tasks.js';
@@ -309,6 +310,10 @@ export function mountLauncherShell() {
     window.addEventListener('lida:achievement', (e) => showAchievement(e.detail || {}));
     window.addEventListener('lida:home', () => launcherGoTo(getHomeIndex()));
     window.addEventListener('lida:rest-changed', syncWidgets);
+    window.addEventListener('lida:system-screen-on', () => {
+      const rp = loadRestPrefs();
+      if (rp.lockOnScreenWake && hasRestLockConfigured(rp)) openRestScreen({ startLocked: true });
+    });
     window.addEventListener('resize', () => {
       if (!pagerEl) return;
       pagerEl.scrollLeft = activeIndex * (pagerEl.clientWidth || window.innerWidth);
@@ -321,6 +326,18 @@ export function mountLauncherShell() {
         refreshAmbientData();
       }
     });
+    let idleTimer = 0;
+    const resetIdle = () => {
+      clearTimeout(idleTimer);
+      const mins = Number(loadRestPrefs().autoEnterMin) || 0;
+      if (mins <= 0) return;
+      idleTimer = setTimeout(() => {
+        if (document.visibilityState === 'visible' && !isRestOpen()) openRestScreen();
+      }, mins * 60000);
+    };
+    ['pointerdown', 'keydown', 'touchstart'].forEach((ev) => window.addEventListener(ev, resetIdle, { passive: true }));
+    document.addEventListener('visibilitychange', resetIdle);
+    resetIdle();
   }
 
   if (!moBound) {

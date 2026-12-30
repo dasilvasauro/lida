@@ -15,6 +15,8 @@ export function defaultRestPrefs() {
     secretHash: '',
     salt: '',
     autoEnterMin: 0, // 0 = só manual; >0 = entra após inatividade no launcher
+    biometric: true, // desbloqueio opcional com digital (quando disponível no aparelho)
+    lockOnScreenWake: false, // opcional: ao religar a tela, abre a Tela de Descanso bloqueada
   };
 }
 

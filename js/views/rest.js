@@ -39,6 +39,7 @@ export function closeRestScreen() {
   clearInterval(clockTimer);
   if (isNative()) call('LidaRest', 'setKeepAwake', { awake: false, dimScreen: false }).catch(() => {});
   const el = activeEl;
+  el._cleanupPower?.();
   activeEl = null;
   locked = false;
   dimmed = false;
@@ -47,11 +48,28 @@ export function closeRestScreen() {
   window.dispatchEvent(new CustomEvent('lida:rest-changed'));
 }
 
-export function openRestScreen() {
-  if (activeEl) return;
+export function openRestScreen({ startLocked = false } = {}) {
+  if (activeEl) {
+    if (startLocked && hasRestLockConfigured(loadRestPrefs())) {
+      const rp = loadRestPrefs();
+      locked = true;
+      dimmed = false;
+      clearTimeout(dimTimer);
+      clearTimeout(lockTimer);
+      clearInterval(driftTimer);
+      activeEl.classList.remove('is-aod');
+      activeEl.classList.add('is-locked');
+      const lb = activeEl.querySelector('[data-lock-badge]');
+      if (lb) lb.hidden = false;
+      const h = activeEl.querySelector('[data-rhint]');
+      if (h) h.textContent = 'Toque para desbloquear';
+      renderUnlockUi(activeEl, rp, { autoBio: true });
+    }
+    return;
+  }
   const rp = loadRestPrefs();
   const canLock = hasRestLockConfigured(rp);
-  locked = false;
+  locked = !!(startLocked && canLock);
   dimmed = false;
 
   const wrap = document.createElement('div');
@@ -78,9 +96,30 @@ export function openRestScreen() {
     call('LidaRest', 'setKeepAwake', { awake: true, dimScreen: false }).catch(() => {});
   }
 
-  // Botão Power fecha a Tela de Descanso automaticamente
-  const onPower = () => { closeRestScreen(); };
-  window.addEventListener('lida:system-screen-off', onPower, { once: true });
+  // Botão Power fecha a Tela de Descanso por padrão; se lockOnScreenWake estiver ligado, mantém bloqueada
+  const onPower = () => {
+    const cur = loadRestPrefs();
+    if (!cur.lockOnScreenWake || !hasRestLockConfigured(cur)) {
+      closeRestScreen();
+      return;
+    }
+    dimmed = false;
+    locked = true;
+    clearTimeout(dimTimer);
+    clearTimeout(lockTimer);
+    clearInterval(driftTimer);
+    wrap.classList.remove('is-aod');
+    wrap.classList.add('is-locked');
+    const lb = wrap.querySelector('[data-lock-badge]');
+    if (lb) lb.hidden = false;
+    const h = wrap.querySelector('[data-rhint]');
+    if (h) h.textContent = 'Toque para desbloquear';
+    const st = wrap.querySelector('[data-rest-stage]');
+    if (st) st.style.transform = '';
+  };
+  window.addEventListener('lida:system-screen-off', onPower);
+  const cleanupPower = () => window.removeEventListener('lida:system-screen-off', onPower);
+  wrap._cleanupPower = cleanupPower;
 
   const paintInfo = () => {
     const d = now();
@@ -121,7 +160,14 @@ export function openRestScreen() {
   };
 
   scheduleDim();
-  if (canLock && rp.lockAfterSec > 0) {
+  if (locked) {
+    wrap.classList.add('is-locked');
+    const lb = wrap.querySelector('[data-lock-badge]');
+    if (lb) lb.hidden = false;
+    const h = wrap.querySelector('[data-rhint]');
+    if (h) h.textContent = 'Toque para desbloquear';
+    setTimeout(() => { if (activeEl === wrap && locked) renderUnlockUi(wrap, rp, { autoBio: true }); }, 120);
+  } else if (canLock && rp.lockAfterSec > 0) {
     lockTimer = setTimeout(() => {
       if (!activeEl) return;
       locked = true;
@@ -157,11 +203,11 @@ export function openRestScreen() {
       closeRestScreen();
       return;
     }
-    renderUnlockUi(wrap, rp);
+    renderUnlockUi(wrap, rp, { autoBio: true });
   });
 }
 
-function renderUnlockUi(wrap, rp) {
+function renderUnlockUi(wrap, rp, { autoBio = false } = {}) {
   const slot = wrap.querySelector('[data-runlock]');
   if (!slot || slot.dataset.mounted === '1') return;
   slot.dataset.mounted = '1';
@@ -179,6 +225,23 @@ function renderUnlockUi(wrap, rp) {
     void slot.offsetWidth;
     slot.classList.add('shake');
     if (msgEl) msgEl.textContent = 'Tente novamente';
+  };
+  const attachBiometric = () => {
+    if (!isNative() || rp.biometric === false) return;
+    call('LidaRest', 'canBiometric').then((res) => {
+      if (!res?.available || !slot.isConnected) return;
+      const box = slot.querySelector('.ru-box');
+      if (!box || box.querySelector('[data-bio]')) return;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn ghost small';
+      btn.dataset.bio = '';
+      btn.innerHTML = `${icon('fingerprint', 'sm')}Digital`;
+      const runBio = () => call('LidaRest', 'authenticateBiometric', { title: 'Lida Launcher', cancel: 'Usar senha' }).then((r) => { if (r?.ok) onSuccess(); }).catch(() => {});
+      btn.onclick = runBio;
+      box.appendChild(btn);
+      if (autoBio) runBio();
+    }).catch(() => {});
   };
 
   if (rp.lockType === 'pin') {
@@ -251,4 +314,5 @@ function renderUnlockUi(wrap, rp) {
       onFail(errEl);
     };
   }
+  attachBiometric();
 }

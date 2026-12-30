@@ -58,7 +58,7 @@ export const wellbeingView = {
                   (r) => `<button type="button" class="set-row" data-wb-rule="${esc(r.packageName)}">
                     ${icon(r.dimEnabled ? 'eyeOff' : 'shieldLock')}
                     <span class="grow">${esc(r.label || r.packageName)}
-                      <small>${r.dailyLimitMin}m/dia · ${r.sessionLimitMin}m/sessão · escurece ${r.dimDurationSec}s → bloqueia ${r.cooldownMin}m</small>
+                      <small>${r.dailyLimitMin}m/dia · ${r.sessionLimitMin}m/sessão · escurece ${r.dimDurationSec}s → bloqueia ${r.cooldownMin}m${r.schedules?.length ? ` · ${esc(r.schedules[0].start)}–${esc(r.schedules[0].end)}` : ''}</small>
                     </span>
                     ${icon('right', 'sm')}
                   </button>`,
@@ -163,16 +163,29 @@ function guardedEdit(hardening, onUnlock) {
 
 async function addRuleSheet(rules, saveFn) {
   const apps = isNative() ? await listInstalledApps({ includeIcons: false }) : [{ packageName: 'com.instagram.android', label: 'Instagram' }, { packageName: 'com.google.android.youtube', label: 'YouTube' }];
+  const avail = apps.filter((a) => !rules.some((r) => r.packageName === a.packageName));
   sheet({
     title: 'Nova regra',
-    body: `<div class="set-list">${apps.filter((a) => !rules.some((r) => r.packageName === a.packageName)).slice(0, 60).map((a) => `<button type="button" class="set-row" data-pick="${esc(a.packageName)}" data-lbl="${esc(a.label)}"><span class="grow">${esc(a.label)}<small>${esc(a.packageName)}</small></span>${icon('plus', 'sm')}</button>`).join('')}</div>`,
+    body: `<input type="search" class="la-search" data-rsearch placeholder="Buscar aplicativo…" aria-label="Buscar aplicativo…"><div class="set-list" data-rlist></div>`,
     onMount(sEl, close) {
-      sEl.querySelectorAll('[data-pick]').forEach((b) => { b.onclick = () => { close(); editRuleSheet(defaultRule(b.dataset.pick, b.dataset.lbl), rules, saveFn, true); }; });
+      const inp = sEl.querySelector('[data-rsearch]');
+      const listEl = sEl.querySelector('[data-rlist]');
+      const draw = () => {
+        const q = (inp.value || '').trim().toLowerCase();
+        const filtered = avail.filter((a) => !q || (a.label || '').toLowerCase().includes(q) || a.packageName.toLowerCase().includes(q));
+        listEl.innerHTML = filtered.length
+          ? filtered.map((a) => `<button type="button" class="set-row" data-pick="${esc(a.packageName)}" data-lbl="${esc(a.label)}"><span class="grow">${esc(a.label)}<small>${esc(a.packageName)}</small></span>${icon('plus', 'sm')}</button>`).join('')
+          : '<p class="hint">Nenhum app encontrado.</p>';
+        listEl.querySelectorAll('[data-pick]').forEach((b) => { b.onclick = () => { close(); editRuleSheet(defaultRule(b.dataset.pick, b.dataset.lbl), rules, saveFn, true); }; });
+      };
+      inp.oninput = draw;
+      draw();
     },
   });
 }
 
 function editRuleSheet(rule, rules, saveFn, isNew = false) {
+  const sch = rule.schedules?.[0] || null;
   sheet({
     title: rule.label || rule.packageName,
     body: `<form class="form" data-rf>
@@ -181,14 +194,22 @@ function editRuleSheet(rule, rules, saveFn, isNew = false) {
       <label class="set-row"><span class="grow">Escurecimento gradual</span><span class="toggle"><input type="checkbox" name="dim"${rule.dimEnabled ? ' checked' : ''}><i></i></span></label>
       <label class="field"><span>Duração do escurecimento (s)</span><input name="dimSec" type="number" min="10" max="300" value="${rule.dimDurationSec}"></label>
       <label class="field"><span>Bloqueio após escurecer (min)</span><input name="cool" type="number" min="1" max="240" value="${rule.cooldownMin}"></label>
+      <label class="set-row"><span class="grow">Bloquear em horário fixo</span><span class="toggle"><input type="checkbox" name="schOn"${sch ? ' checked' : ''}><i></i></span></label>
+      <div class="field-row" data-schbox${sch ? '' : ' hidden'}>
+        <label class="field"><span>Início do bloqueio</span><input name="schStart" type="time" value="${esc(sch?.start || '23:00')}"></label>
+        <label class="field"><span>Fim do bloqueio</span><input name="schEnd" type="time" value="${esc(sch?.end || '07:00')}"></label>
+      </div>
       <div class="sheet-actions">${isNew ? '<span></span>' : '<button type="button" class="btn danger ghost" data-rdel>Excluir</button>'}<button class="btn primary">Salvar</button></div>
     </form>`,
     onMount(sEl, close) {
+      const f = sEl.querySelector('[data-rf]');
+      const schBox = sEl.querySelector('[data-schbox]');
+      f.schOn.onchange = () => { schBox.hidden = !f.schOn.checked; };
       sEl.querySelector('[data-rdel]')?.addEventListener('click', () => { saveFn(rules.filter((r) => r.packageName !== rule.packageName)); close(); });
-      sEl.querySelector('[data-rf]').onsubmit = (e) => {
+      f.onsubmit = (e) => {
         e.preventDefault();
-        const f = e.target;
-        const nextRule = { ...rule, dailyLimitMin: Math.max(0, Number(f.daily.value) || 0), sessionLimitMin: Math.max(0, Number(f.session.value) || 0), dimEnabled: f.dim.checked, dimDurationSec: Math.max(10, Number(f.dimSec.value) || 60), cooldownMin: Math.max(1, Number(f.cool.value) || 15), enabled: true };
+        const schedules = f.schOn.checked ? [{ start: f.schStart.value || '23:00', end: f.schEnd.value || '07:00', days: [0, 1, 2, 3, 4, 5, 6] }] : [];
+        const nextRule = { ...rule, dailyLimitMin: Math.max(0, Number(f.daily.value) || 0), sessionLimitMin: Math.max(0, Number(f.session.value) || 0), dimEnabled: f.dim.checked, dimDurationSec: Math.max(10, Number(f.dimSec.value) || 60), cooldownMin: Math.max(1, Number(f.cool.value) || 15), schedules, enabled: true };
         saveFn(isNew ? [...rules, nextRule] : rules.map((r) => (r.packageName === rule.packageName ? nextRule : r)));
         close();
         toast('Regra salva.');

@@ -16,11 +16,11 @@ globalThis.matchMedia ??= () => ({ matches: false, addEventListener: () => {} })
 const { FLAVOR, isLauncher, setLauncherForTest } = await import('../js/flavor.js');
 const { THEMES, isFreeTheme, FONTS, FONT_ORDER, resolveTheme, defaultGlassPrefs, WALLPAPER_PRESETS } = await import('../js/ui/theme.js');
 const { ALL_PAGES, defaultPagesConfig, movePage, togglePageHidden, activePagesList } = await import('../js/core/launcher-pages.js');
-const { parseNatural, normalizeSpokenPt, defaultDictionary, setAlias, removeAlias, learnFromTask, rejectSuggestion, listLearnedRules } = await import('../js/core/nlp.js');
-const { evaluateExpression, computeStopwatchMs, formatStopwatch, defaultPomo, tickPomo, loadAlarms, saveAlarms, addAlarm, toggleAlarm, deleteAlarm } = await import('../js/core/toolkit.js');
-const { defaultLibrary, addAppToLibrary, removeAppFromLibrary, renameApp, createFolder, moveAppToFolder, deleteFolder, visibleApps } = await import('../js/core/launcher-apps.js');
+const { parseNatural, normalizeSpokenPt, createDictionary, setAlias, removeAlias, learnFromTask, rejectSuggestion, listLearnedRules } = await import('../js/core/nlp.js');
+const { evalCalc, stopwatchTotalMs, fmtMs, defaultPomo, nextPomoPhase, loadStandaloneAlarms, saveStandaloneAlarms, createAlarm, fmtAlarmTime } = await import('../js/core/toolkit.js');
+const { defaultAppsConfig, addPinnedApp, removePinnedApp, renameAppAlias, createFolder, moveAppToFolder, deleteFolder, groupedApps, displayAppName } = await import('../js/core/launcher-apps.js');
 const { defaultRule, computeDimState, isInSchedule, isStrictActive, MAX_DIM_ALPHA } = await import('../js/core/wellbeing.js');
-const { validateRestSecret, setRestLock, verifyRestSecret, hasRestLockConfigured } = await import('../js/core/rest.js');
+const { defaultRestPrefs, validateRestSecret, setRestLock, verifyRestSecret, hasRestLockConfigured } = await import('../js/core/rest.js');
 
 test('flavor: helpers do Launcher preservam comportamento padrão', () => {
   assert.equal(typeof FLAVOR, 'string');
@@ -56,7 +56,7 @@ test('launcher-pages: ordenação e ocultação (sem ocultar hoje)', () => {
 });
 
 test('nlp: português natural, voz falada e aprendizado com rejeição', () => {
-  assert.equal(normalizeSpokenPt('amanhã às dez e meia urgente'), 'amanhã às 10:30 urgente');
+  assert.equal(normalizeSpokenPt('reunião duas e meia da tarde vinte minutos'), 'reunião 14:30 20 minutos');
   let r = parseNatural('pagar aluguel todo dia 5 de todo mês', { today: '2026-12-10' });
   assert.equal(r.recurrence?.type, 'monthly');
   assert.equal(r.recurrence?.dayOfMonth, 5);
@@ -71,7 +71,7 @@ test('nlp: português natural, voz falada e aprendizado com rejeição', () => {
   assert.equal(r.priority, 'P1');
   assert.equal(r.projectId, 'proj1');
 
-  let dict = defaultDictionary();
+  let dict = createDictionary();
   dict = setAlias(dict, 'academia', { time: '07:00', priority: 'P2' });
   const r2 = parseNatural('academia hoje', { today: '2026-12-10', dictionary: dict });
   assert.equal(r2.time, '07:00');
@@ -88,38 +88,37 @@ test('nlp: português natural, voz falada e aprendizado com rejeição', () => {
 
 test('toolkit: calculadora, cronômetro com startedAt=0, pomodoro e alarmes', () => {
   localStorage.clear();
-  assert.equal(evaluateExpression('2 + 3 * 4'), 14);
-  assert.equal(evaluateExpression('sqrt(81)'), 9);
-  assert.equal(evaluateExpression('10 / 0'), null);
+  assert.deepEqual(evalCalc('2 + 3 * 4'), { ok: true, value: 14 });
+  assert.deepEqual(evalCalc('sqrt(81)'), { ok: true, value: 9 });
+  assert.equal(evalCalc('10 / 0').ok, false);
 
-  assert.equal(computeStopwatchMs({ running: true, elapsedMs: 500, startedAt: 0 }, 1500), 2000);
-  assert.equal(formatStopwatch(65430), '01:05.43');
+  assert.equal(stopwatchTotalMs({ running: true, elapsedMs: 500, startedAt: 0 }, 1500), 2000);
+  assert.equal(fmtMs(65430, { showMs: true }), '01:05.43');
 
-  const p = tickPomo({ ...defaultPomo(), running: true, remainingSec: 1 }, 1);
-  assert.equal(p.phase, 'break');
+  assert.equal(nextPomoPhase({ ...defaultPomo(), phase: 'work', completedRounds: 0 }).phase, 'short');
+  assert.equal(nextPomoPhase({ ...defaultPomo(), phase: 'work', completedRounds: 3 }).phase, 'long');
 
-  const a = addAlarm([], { time: '07:30', label: 'Acordar' });
-  assert.equal(a.length, 1);
-  const toggled = toggleAlarm(a, a[0].id);
-  assert.equal(toggled[0].enabled, false);
-  saveAlarms(toggled);
-  assert.equal(loadAlarms().length, 1);
-  assert.equal(deleteAlarm(toggled, a[0].id).length, 0);
+  const a = createAlarm({ hour: 7, minute: 30, label: 'Acordar' });
+  assert.equal(fmtAlarmTime(a), '07:30');
+  saveStandaloneAlarms([a]);
+  assert.equal(loadStandaloneAlarms().length, 1);
+  saveStandaloneAlarms([]);
+  assert.equal(loadStandaloneAlarms().length, 0);
 });
 
 test('launcher-apps: pastas, renomear estilo Niagara e remoção', () => {
-  let lib = defaultLibrary();
-  lib = addAppToLibrary(lib, { packageName: 'com.whatsapp', label: 'WhatsApp' });
-  lib = renameApp(lib, 'com.whatsapp', 'Comunicação');
-  assert.equal(visibleApps(lib)[0].displayName, 'Comunicação');
-  lib = createFolder(lib, 'Social');
-  const fid = lib.folders[0].id;
-  lib = moveAppToFolder(lib, 'com.whatsapp', fid);
-  assert.equal(lib.apps[0].folderId, fid);
-  lib = deleteFolder(lib, fid);
-  assert.equal(lib.apps[0].folderId, null);
-  lib = removeAppFromLibrary(lib, 'com.whatsapp');
-  assert.equal(lib.apps.length, 0);
+  let cfg = defaultAppsConfig();
+  cfg = addPinnedApp(cfg, { packageName: 'com.whatsapp', label: 'WhatsApp' });
+  cfg = renameAppAlias(cfg, 'com.whatsapp', 'Comunicação');
+  assert.equal(displayAppName(cfg.pinned[0]), 'Comunicação');
+  cfg = createFolder(cfg, 'Social');
+  const fid = cfg.folders[0].id;
+  cfg = moveAppToFolder(cfg, 'com.whatsapp', fid);
+  assert.equal(groupedApps(cfg).folders[0].apps.length, 1);
+  cfg = deleteFolder(cfg, fid);
+  assert.equal(cfg.pinned[0].folderId, null);
+  cfg = removePinnedApp(cfg, 'com.whatsapp');
+  assert.equal(cfg.pinned.length, 0);
 });
 
 test('wellbeing: escurecimento gradual, bloqueio, agenda e modo estrito', () => {
@@ -133,8 +132,12 @@ test('wellbeing: escurecimento gradual, bloqueio, agenda e modo estrito', () => 
   assert.equal(isStrictActive({ strictModeUntil: Date.now() + 5000 }), true);
 });
 
-test('rest: segurança independente (PIN 4–8, 3x3 e senha longa)', async () => {
+test('rest: segurança independente (PIN 4–8, 3x3, senha longa e padrões)', async () => {
   localStorage.clear();
+  const defs = defaultRestPrefs();
+  assert.equal(defs.biometric, true);
+  assert.equal(defs.lockOnScreenWake, false);
+
   assert.equal(validateRestSecret('pin', '12').ok, false);
   assert.equal(validateRestSecret('pin', '12345678').ok, true);
   assert.equal(validateRestSecret('pattern', '0-1').ok, false);
@@ -156,6 +159,18 @@ test('rest: segurança independente (PIN 4–8, 3x3 e senha longa)', async () =>
 });
 
 test('importação dinâmica de settings e launcher sem erro TDZ circular', async () => {
+  globalThis.window ??= globalThis;
+  globalThis.document ??= {
+    body: { classList: { contains: () => false, add: () => {}, remove: () => {}, toggle: () => {} } },
+    documentElement: { classList: { contains: () => false, add: () => {}, remove: () => {}, toggle: () => {} }, style: { setProperty: () => {}, removeProperty: () => {} }, dataset: {} },
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    getElementById: () => null,
+    createElement: () => ({ classList: { add: () => {}, remove: () => {} }, style: {}, addEventListener: () => {}, appendChild: () => {}, querySelector: () => null, querySelectorAll: () => [] }),
+  };
+
   const s = await import('../js/views/settings.js');
   const l = await import('../js/views/launcher.js');
   assert.ok(s.settingsView);

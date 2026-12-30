@@ -44,19 +44,29 @@ public class MainActivity extends BridgeActivity {
             ViewGroup root = findViewById(android.R.id.content);
             if (root != null) LidaWidgetHostPlugin.initHost(this, root);
 
-            // Ao pressionar botão Power (tela apagando), sai da Tela de Descanso e restaura flags normais
+            // Ao pressionar botão Power (tela apagando), sai da Tela de Descanso e restaura flags normais;
+            // ao religar a tela, avisa o JS para o modo opcional de tela de bloqueio.
             screenOffReceiver = new BroadcastReceiver() {
                 @Override
                 public void onReceive(Context context, Intent intent) {
-                    if (!Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) return;
-                    LidaRestPlugin.applyWindowFlags(MainActivity.this, false, false, 0f);
-                    if (bridge != null && bridge.getWebView() != null) {
-                        bridge.getWebView().post(() ->
-                                bridge.getWebView().evaluateJavascript("window.dispatchEvent(new CustomEvent('lida:system-screen-off'));", null));
+                    String action = intent.getAction();
+                    if (Intent.ACTION_SCREEN_OFF.equals(action)) {
+                        LidaRestPlugin.applyWindowFlags(MainActivity.this, false, false, 0f);
+                        if (bridge != null && bridge.getWebView() != null) {
+                            bridge.getWebView().post(() ->
+                                    bridge.getWebView().evaluateJavascript("window.dispatchEvent(new CustomEvent('lida:system-screen-off'));", null));
+                        }
+                    } else if (Intent.ACTION_SCREEN_ON.equals(action)) {
+                        if (bridge != null && bridge.getWebView() != null) {
+                            bridge.getWebView().post(() ->
+                                    bridge.getWebView().evaluateJavascript("window.dispatchEvent(new CustomEvent('lida:system-screen-on'));", null));
+                        }
                     }
                 }
             };
-            IntentFilter f = new IntentFilter(Intent.ACTION_SCREEN_OFF);
+            IntentFilter f = new IntentFilter();
+            f.addAction(Intent.ACTION_SCREEN_OFF);
+            f.addAction(Intent.ACTION_SCREEN_ON);
             if (Build.VERSION.SDK_INT >= 33) {
                 registerReceiver(screenOffReceiver, f, Context.RECEIVER_NOT_EXPORTED);
             } else {
